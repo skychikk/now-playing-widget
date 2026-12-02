@@ -1,0 +1,338 @@
+import AppIntents
+import SwiftUI
+import WidgetKit
+
+// MARK: - Waveform
+
+struct WaveformView: View {
+    let seed: UInt64
+    let barCount: Int
+    let progress: Double
+    let frame: Int
+    let isPlaying: Bool
+    let accent: Color
+    var mirrored = false
+    var monochrome = false
+
+    var body: some View {
+        let levels = Waveform.animated(
+            Waveform.levels(seed: seed, count: barCount),
+            progress: progress, frame: frame, playing: isPlaying
+        )
+        let played = Int((progress * Double(barCount)).rounded(.down))
+
+        GeometryReader { geo in
+            let n = CGFloat(max(barCount, 1))
+            let gap = max(1.5, geo.size.width / n * 0.38)
+            let barWidth = max(1.5, (geo.size.width - gap * (n - 1)) / n)
+            let topHeight = mirrored ? geo.size.height * 0.68 : geo.size.height
+            let bottomHeight = mirrored ? max(0, geo.size.height - topHeight - 2) : 0
+
+            HStack(alignment: .top, spacing: gap) {
+                ForEach(0..<levels.count, id: \.self) { i in
+                    let level = CGFloat(levels[i])
+                    let style = barStyle(index: i, played: played)
+                    VStack(spacing: 2) {
+                        Capsule()
+                            .fill(style)
+                            .frame(width: barWidth, height: max(barWidth, topHeight * level))
+                            .frame(height: topHeight, alignment: mirrored ? .bottom : .center)
+                        if mirrored {
+                            Capsule()
+                                .fill(style)
+                                .opacity(0.28)
+                                .frame(width: barWidth, height: max(barWidth, bottomHeight * level * 0.9))
+                                .frame(height: bottomHeight, alignment: .top)
+                        }
+                    }
+                    .shadow(color: glow(index: i, played: played), radius: 4)
+                }
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+        }
+    }
+
+    private func barStyle(index i: Int, played: Int) -> AnyShapeStyle {
+        if monochrome {
+            return AnyShapeStyle(Color.white.opacity(i <= played ? 1 : 0.35))
+        }
+        if i < played {
+            return AnyShapeStyle(LinearGradient(colors: [accent, .white], startPoint: .bottom, endPoint: .top))
+        }
+        if i == played {
+            return AnyShapeStyle(Color.white)
+        }
+        return AnyShapeStyle(Color.white.opacity(0.24))
+    }
+
+    private func glow(index i: Int, played: Int) -> Color {
+        guard !monochrome, isPlaying, abs(i - played) <= 1 else { return .clear }
+        return accent.opacity(0.9)
+    }
+}
+
+// MARK: - Artwork & vinyl
+
+struct ArtworkView: View {
+    let image: UIImage?
+    let palette: Palette
+    let size: CGFloat
+    var corner: CGFloat = 14
+
+    var body: some View {
+        ZStack {
+            if let image {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                LinearGradient(colors: [palette.accent, palette.top], startPoint: .topLeading, endPoint: .bottomTrailing)
+                Image(systemName: "music.note")
+                    .font(.system(size: size * 0.38, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.9))
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: corner, style: .continuous)
+                .strokeBorder(.white.opacity(0.18), lineWidth: 0.5)
+        )
+        .shadow(color: .black.opacity(0.45), radius: 10, y: 6)
+    }
+}
+
+/// A record sliding out of the sleeve; it turns a little on every frame.
+struct VinylView: View {
+    let image: UIImage?
+    let palette: Palette
+    let size: CGFloat
+    let rotation: Double
+
+    var body: some View {
+        ZStack {
+            ZStack {
+                Circle().fill(
+                    RadialGradient(colors: [Color(white: 0.17), Color(white: 0.03)],
+                                   center: .center, startRadius: 0, endRadius: size / 2)
+                )
+                ForEach(0..<7, id: \.self) { i in
+                    Circle()
+                        .stroke(Color.white.opacity(0.07), lineWidth: 0.6)
+                        .padding(size * (0.06 + CGFloat(i) * 0.04))
+                }
+                Group {
+                    if let image {
+                        Image(uiImage: image).resizable().scaledToFill()
+                    } else {
+                        palette.accent
+                    }
+                }
+                .frame(width: size * 0.38, height: size * 0.38)
+                .clipShape(Circle())
+                // A mark on the label makes the spin visible.
+                Capsule()
+                    .fill(Color.white.opacity(0.55))
+                    .frame(width: size * 0.012, height: size * 0.07)
+                    .offset(y: -size * 0.13)
+                Circle().fill(Color.black).frame(width: size * 0.05, height: size * 0.05)
+            }
+            .rotationEffect(.degrees(rotation))
+
+            // The light reflection stays still while the record turns.
+            Circle().fill(
+                AngularGradient(colors: [.clear, .white.opacity(0.16), .clear, .clear, .white.opacity(0.1), .clear],
+                                center: .center)
+            )
+        }
+        .frame(width: size, height: size)
+        .shadow(color: .black.opacity(0.5), radius: 8, x: 4, y: 4)
+    }
+}
+
+// MARK: - Badges, chips, time
+
+struct EqualizerBadge: View {
+    let frame: Int
+    let isPlaying: Bool
+    let accent: Color
+    var source: TrackSource = .appleMusic
+    var compact = false
+
+    var body: some View {
+        HStack(spacing: 5) {
+            HStack(alignment: .bottom, spacing: 1.5) {
+                ForEach(0..<4, id: \.self) { i in
+                    let level = isPlaying ? 0.3 + 0.7 * abs(sin(Double(frame) * 1.7 + Double(i) * 1.3)) : 0.25
+                    Capsule().fill(accent).frame(width: 2.5, height: 10 * level)
+                }
+            }
+            .frame(height: 10, alignment: .bottom)
+
+            if !(compact && source == .spotify) {
+                Text(isPlaying ? "СЕЙЧАС ИГРАЕТ" : "НА ПАУЗЕ")
+                    .font(.system(size: 9, weight: .heavy, design: .rounded))
+                    .tracking(1.2)
+                    .foregroundStyle(accent)
+                    .lineLimit(1)
+            }
+            if source == .spotify {
+                SpotifyTag()
+            }
+        }
+    }
+}
+
+/// Small green tag so it's clear where the track comes from.
+struct SpotifyTag: View {
+    static let green = Color(red: 0.11, green: 0.73, blue: 0.33)
+
+    var body: some View {
+        Text("SPOTIFY")
+            .font(.system(size: 8, weight: .black, design: .rounded))
+            .tracking(0.8)
+            .foregroundStyle(.black)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 2)
+            .background(Capsule().fill(Self.green))
+            .lineLimit(1)
+            .fixedSize()
+    }
+}
+
+struct InfoChip: View {
+    let text: String
+    let symbol: String
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: symbol).font(.system(size: 9, weight: .bold))
+            Text(text).font(.system(size: 10, weight: .semibold, design: .rounded)).lineLimit(1)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(Capsule().fill(Color.white.opacity(0.13)))
+        .overlay(Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 0.5))
+    }
+}
+
+enum TimeFormat {
+    static func clock(_ seconds: TimeInterval) -> String {
+        let total = max(0, Int(seconds.rounded()))
+        return String(format: "%d:%02d", total / 60, total % 60)
+    }
+}
+
+/// Counts up live while playing (the system redraws timer text every second).
+struct ElapsedText: View {
+    let track: TrackInfo
+    let date: Date
+
+    var body: some View {
+        Group {
+            if track.isPlaying {
+                Text(timerInterval: track.startDate...track.endDate, countsDown: false, showsHours: false)
+            } else {
+                Text(TimeFormat.clock(track.elapsed(at: date)))
+            }
+        }
+        .monospacedDigit()
+    }
+}
+
+struct RemainingText: View {
+    let track: TrackInfo
+    let date: Date
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Text("−")
+            if track.isPlaying {
+                Text(timerInterval: min(date, track.endDate)...track.endDate, countsDown: true, showsHours: false)
+            } else {
+                Text(TimeFormat.clock(track.duration - track.elapsed(at: date)))
+            }
+        }
+        .monospacedDigit()
+    }
+}
+
+/// Moves smoothly on its own between timeline frames.
+struct LiveProgressBar: View {
+    let track: TrackInfo
+    let date: Date
+    let accent: Color
+
+    var body: some View {
+        Group {
+            if track.isPlaying {
+                ProgressView(timerInterval: track.startDate...track.endDate, countsDown: false) {
+                    EmptyView()
+                } currentValueLabel: {
+                    EmptyView()
+                }
+            } else {
+                ProgressView(value: track.progress(at: date))
+            }
+        }
+        .progressViewStyle(.linear)
+        .tint(accent)
+    }
+}
+
+// MARK: - Buttons
+
+struct ControlButton<Intent: AppIntent>: View {
+    let intent: Intent
+    let symbol: String
+    var size: CGFloat = 16
+    var filled = false
+    var tint: Color = .white
+
+    var body: some View {
+        Button(intent: intent) {
+            Image(systemName: symbol)
+                .font(.system(size: size, weight: .bold))
+                .foregroundStyle(filled ? Color.black : tint)
+                .frame(width: size * 2.1, height: size * 2.1)
+                .background {
+                    if filled {
+                        Circle().fill(Color.white).shadow(color: .black.opacity(0.3), radius: 6, y: 3)
+                    }
+                }
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+struct PlayPauseButton: View {
+    let source: TrackSource
+    let isPlaying: Bool
+    var size: CGFloat = 16
+
+    var body: some View {
+        ControlButton(intent: TogglePlaybackIntent(source: source, isPlaying: isPlaying),
+                      symbol: isPlaying ? "pause.fill" : "play.fill", size: size, filled: true)
+    }
+}
+
+// MARK: - Background
+
+struct ArtworkBackground: View {
+    let artwork: UIImage?
+    let palette: Palette
+
+    var body: some View {
+        ZStack {
+            LinearGradient(colors: [palette.top, palette.bottom], startPoint: .topLeading, endPoint: .bottomTrailing)
+            if let artwork {
+                Image(uiImage: artwork)
+                    .resizable()
+                    .scaledToFill()
+                    .blur(radius: 28)
+                    .opacity(0.5)
+            }
+            RadialGradient(colors: [palette.accent.opacity(0.35), .clear], center: .topTrailing, startRadius: 0, endRadius: 240)
+            LinearGradient(colors: [.black.opacity(0.05), .black.opacity(0.5)], startPoint: .top, endPoint: .bottom)
+        }
+    }
+}

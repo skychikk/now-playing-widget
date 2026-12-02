@@ -1,0 +1,52 @@
+name: Build SkyTify .ipa
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Built-in Spotify Client ID (optional)
+        env:
+          SPOTIFY_CLIENT_ID: ${{ vars.SPOTIFY_CLIENT_ID }}
+        run: |
+          # Set the repository variable SPOTIFY_CLIENT_ID to skip typing it in the app
+          if [ -n "$SPOTIFY_CLIENT_ID" ]; then
+            /usr/libexec/PlistBuddy -c "Add :SpotifyClientID string $SPOTIFY_CLIENT_ID" App/Info.plist
+          fi
+
+      - name: Generate the Xcode project
+        run: xcodegen generate
+
+      - name: Build without signing
+        run: |
+          xcodebuild -project SkyTify.xcodeproj -scheme SkyTify -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package .ipa
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/SkyTify.app Payload/
+          test -d Payload/SkyTify.app/PlugIns/SkyTifyWidget.appex
+          # Ad-hoc signature that carries the App Group entitlement, so
+          # Sideloadly / AltStore set up the group shared by app and widget
+          codesign --force --sign - --entitlements Widget/SkyTifyWidget.entitlements Payload/SkyTify.app/PlugIns/SkyTifyWidget.appex
+          codesign --force --sign - --entitlements App/SkyTify.entitlements Payload/SkyTify.app
+          codesign -d --entitlements - Payload/SkyTify.app/PlugIns/SkyTifyWidget.appex | grep -q application-groups
+          zip -qr SkyTify.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SkyTify-ipa
+          path: SkyTify.ipa
