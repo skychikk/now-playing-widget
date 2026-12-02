@@ -12,7 +12,14 @@ struct NowPlayingEntryView: View {
 
     @ViewBuilder
     private var content: some View {
-        if let track = entry.track {
+        if let track = entry.track, entry.design == .pulse,
+           [.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge].contains(family) {
+            switch family {
+            case .systemSmall: PulseSmallView(entry: entry, track: track)
+            case .systemMedium: PulseMediumView(entry: entry, track: track)
+            default: PulseLargeView(entry: entry, track: track)
+            }
+        } else if let track = entry.track {
             switch family {
             case .systemSmall: SmallNowPlayingView(entry: entry, track: track)
             case .systemLarge, .systemExtraLarge: LargeNowPlayingView(entry: entry, track: track)
@@ -31,7 +38,12 @@ struct NowPlayingEntryView: View {
         switch family {
         case .accessoryCircular: AccessoryWidgetBackground()
         case .accessoryRectangular, .accessoryInline: Color.clear
-        default: ArtworkBackground(artwork: entry.track?.artwork, palette: entry.track?.palette ?? .idle)
+        default:
+            if entry.design == .pulse, entry.track != nil {
+                PulseBackground(artwork: entry.track?.artwork, palette: entry.track?.palette ?? .idle)
+            } else {
+                ArtworkBackground(artwork: entry.track?.artwork, palette: entry.track?.palette ?? .idle)
+            }
         }
     }
 }

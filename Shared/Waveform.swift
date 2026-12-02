@@ -65,9 +65,14 @@ enum Waveform {
 
     /// Makes the bars around the playhead dance from frame to frame.
     static func animated(_ base: [Double], progress: Double, frame: Int, playing: Bool) -> [Double] {
+        animated(base, progress: progress, phase: Double(frame), playing: playing)
+    }
+
+    /// Same, with a continuous phase (the app animates it at 60 fps; widgets step by frame).
+    static func animated(_ base: [Double], progress: Double, phase: Double, playing: Bool) -> [Double] {
         guard playing, !base.isEmpty else { return base }
         let head = progress * Double(base.count)
-        let t = Double(frame)
+        let t = phase
         return base.enumerated().map { i, value in
             let distance = abs(Double(i) - head)
             let falloff = max(0, 1 - distance / 6)

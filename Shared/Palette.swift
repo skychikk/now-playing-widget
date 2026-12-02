@@ -7,11 +7,14 @@ struct Palette {
     let top: Color
     let bottom: Color
     let accent: Color
+    /// Second bright color: the other end of the Pulse gradient.
+    let accent2: Color
 
-    init(top: UIColor, bottom: UIColor, accent: UIColor) {
+    init(top: UIColor, bottom: UIColor, accent: UIColor, accent2: UIColor? = nil) {
         self.top = Color(uiColor: top)
         self.bottom = Color(uiColor: bottom)
         self.accent = Color(uiColor: accent)
+        self.accent2 = Color(uiColor: accent2 ?? top.vivid())
     }
 
     init?(image: UIImage) {
@@ -22,7 +25,8 @@ struct Palette {
         self.init(
             top: upper.tuned(saturation: 1.15, brightness: 0.42),
             bottom: lower.tuned(saturation: 1.25, brightness: 0.14),
-            accent: upper.vivid()
+            accent: upper.vivid(),
+            accent2: lower.vivid()
         )
     }
 

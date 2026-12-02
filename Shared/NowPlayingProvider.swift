@@ -72,6 +72,7 @@ struct NowPlayingEntry: TimelineEntry {
     let frame: Int
     var spotifyConnected = false
     var spotifyError: String? = nil
+    var design: WidgetDesign = .classic
 
     var progress: Double { track?.progress(at: date) ?? 0 }
 }
@@ -97,7 +98,14 @@ struct NowPlayingProvider: AppIntentTimelineProvider {
     func timeline(for configuration: SkyTifyWidgetConfig, in context: Context) async -> Timeline<NowPlayingEntry> {
         SpotifySessionStore.adoptWidgetKey(configuration.spotifyKey)
         let now = await NowPlayingSource.current()
-        return Self.timeline(for: now, at: Date())
+        let design = configuration.style.resolved
+        let timeline = Self.timeline(for: now, at: Date())
+        let entries = timeline.entries.map { entry -> NowPlayingEntry in
+            var styled = entry
+            styled.design = design
+            return styled
+        }
+        return Timeline(entries: entries, policy: timeline.policy)
     }
 
     static func timeline(for now: NowPlayingSource.Result, at date: Date) -> Timeline<NowPlayingEntry> {

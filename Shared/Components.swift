@@ -13,12 +13,20 @@ struct WaveformView: View {
     let accent: Color
     var mirrored = false
     var monochrome = false
+    /// Continuous animation phase (app preview); widgets use `frame`.
+    var phase: Double? = nil
+    /// 0...1: bars sink towards zero when playback pauses.
+    var level: Double = 1
+    /// Second color of the played gradient (Pulse); white by default.
+    var accent2: Color? = nil
+    /// Color of bars not played yet (white on dark, dark on light).
+    var baseColor: Color = .white
 
     var body: some View {
         let levels = Waveform.animated(
             Waveform.levels(seed: seed, count: barCount),
-            progress: progress, frame: frame, playing: isPlaying
-        )
+            progress: progress, phase: phase ?? Double(frame), playing: isPlaying
+        ).map { max(0.06, $0 * level) }
         let played = Int((progress * Double(barCount)).rounded(.down))
 
         GeometryReader { geo in
@@ -59,12 +67,12 @@ struct WaveformView: View {
             return AnyShapeStyle(Color.white.opacity(i <= played ? 1 : 0.35))
         }
         if i < played {
-            return AnyShapeStyle(LinearGradient(colors: [accent, .white], startPoint: .bottom, endPoint: .top))
+            return AnyShapeStyle(LinearGradient(colors: [accent, accent2 ?? .white], startPoint: .bottom, endPoint: .top))
         }
         if i == played {
-            return AnyShapeStyle(Color.white)
+            return AnyShapeStyle(baseColor)
         }
-        return AnyShapeStyle(Color.white.opacity(0.24))
+        return AnyShapeStyle(baseColor.opacity(0.24))
     }
 
     private func glow(index i: Int, played: Int) -> Color {

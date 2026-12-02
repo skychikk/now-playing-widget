@@ -20,7 +20,10 @@ final class SpotifyConnection: ObservableObject {
     @Published private(set) var userName: String?
     @Published private(set) var isWorking = false
     @Published var clientID: String {
-        didSet { UserDefaults.standard.set(clientID, forKey: Self.clientIDKey) }
+        didSet {
+            UserDefaults.standard.set(clientID, forKey: Self.clientIDKey)
+            SpotifyKeychain.saveClientID(clientID)
+        }
     }
     @Published var message: AppMessage?
     /// Set when the widget's "connect" tile opened the app.
@@ -30,7 +33,9 @@ final class SpotifyConnection: ObservableObject {
     private static let clientIDKey = "SpotifyClientID"
 
     init() {
-        let saved = UserDefaults.standard.string(forKey: Self.clientIDKey) ?? ""
+        // After a reinstall UserDefaults is empty, but the Keychain still has it.
+        let saved = UserDefaults.standard.string(forKey: Self.clientIDKey).flatMap { $0.isEmpty ? nil : $0 }
+            ?? SpotifyKeychain.loadClientID() ?? ""
         let built = (Bundle.main.object(forInfoDictionaryKey: Self.clientIDKey) as? String) ?? ""
         clientID = saved.isEmpty && built.count >= 16 && !built.contains("$(") ? built : saved
         reload()
@@ -45,7 +50,15 @@ final class SpotifyConnection: ObservableObject {
     @Published private(set) var hasStatsAccess = false
 
     func reload() {
-        let session = SpotifySessionStore.load()
+        var session = SpotifySessionStore.load()
+        if let session {
+            // Keep the Keychain copy up to date (tokens get refreshed).
+            SpotifyKeychain.saveSession(session)
+        } else if let saved = SpotifyKeychain.loadSession() {
+            // Reinstalled: bring the Spotify login back from the Keychain.
+            try? SpotifySessionStore.save(saved)
+            session = saved
+        }
         isConnected = session != nil
         userName = session?.userName
         hasStatsAccess = session?.hasStatsAccess ?? false
@@ -180,6 +193,7 @@ final class SpotifyConnection: ObservableObject {
 
     func disconnect() {
         SpotifySessionStore.clear()
+        SpotifyKeychain.forgetSession()
         widgetKeyCopied = false
         reload()
         WidgetCenter.shared.reloadAllTimelines()

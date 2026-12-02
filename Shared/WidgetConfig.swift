@@ -11,5 +11,27 @@ struct SkyTifyWidgetConfig: WidgetConfigurationIntent {
     @Parameter(title: "Ключ Spotify")
     var spotifyKey: String?
 
+    @Parameter(title: "Стиль", default: .auto)
+    var style: WidgetStyleOption
+
     init() {}
+}
+
+enum WidgetStyleOption: String, AppEnum {
+    case auto, classic, pulse
+
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Стиль"
+    static let caseDisplayRepresentations: [WidgetStyleOption: DisplayRepresentation] = [
+        .auto: "Как в приложении",
+        .classic: "Классический",
+        .pulse: "Pulse",
+    ]
+
+    var resolved: WidgetDesign {
+        switch self {
+        case .classic: return .classic
+        case .pulse: return .pulse
+        case .auto: return WidgetSettings.design
+        }
+    }
 }

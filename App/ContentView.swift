@@ -13,6 +13,7 @@ struct ContentView: View {
     @EnvironmentObject private var store: NowPlayingStore
     private var nowPlaying: NowPlayingSource.Result? { store.result }
     @State private var previewSize: PreviewSize = .medium
+    @AppStorage("widgetTab.section") private var section = "settings"
 
     private var palette: Palette { nowPlaying?.track?.palette ?? .idle }
 
@@ -25,12 +26,21 @@ struct ContentView: View {
             ScrollView {
                 VStack(spacing: 18) {
                     header
-                    preview
-                    liveCard
-                    spotifyCard.id("spotify")
-                    musicCard
-                    howToCard
-                    diagnosticsCard
+                    Picker("Раздел", selection: $section.animation(.spring(duration: 0.4))) {
+                        Text("Настройки").tag("settings")
+                        Text("Дизайн Pulse").tag("design")
+                    }
+                    .pickerStyle(.segmented)
+                    if section == "design" {
+                        PulseStudioView()
+                    } else {
+                        preview
+                        liveCard
+                        spotifyCard.id("spotify")
+                        musicCard
+                        howToCard
+                        diagnosticsCard
+                    }
                     Text("SkyTify не собирает данные: вход в Spotify и токены хранятся только на этом iPhone.")
                         .font(.footnote)
                         .foregroundStyle(.white.opacity(0.45))
@@ -44,6 +54,7 @@ struct ContentView: View {
             .onChange(of: spotify.connectRequested) { _, requested in
                 guard requested else { return }
                 spotify.connectRequested = false
+                section = "settings"
                 withAnimation { proxy.scrollTo("spotify", anchor: .top) }
                 if !spotify.isConnected && spotify.hasValidClientID {
                     Task { await spotify.connect(using: webAuth) }

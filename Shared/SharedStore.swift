@@ -74,6 +74,38 @@ enum EntitlementsReader {
     }
 }
 
+enum WidgetDesign: String, Codable, CaseIterable, Identifiable {
+    case classic, pulse
+    var id: String { rawValue }
+    var title: String { self == .classic ? "Классический" : "Pulse" }
+}
+
+/// The design picked in the app's "Дизайн Pulse" tab. The widget can read it
+/// only through the App Group; otherwise it's chosen in "Изменить виджет".
+enum WidgetSettings {
+    private static let key = "widget-design"
+
+    private static var fileURL: URL? {
+        SharedStore.containerURL?.appendingPathComponent("widget-design.txt")
+    }
+
+    static var design: WidgetDesign {
+        get {
+            if let url = fileURL, let text = try? String(contentsOf: url, encoding: .utf8),
+               let value = WidgetDesign(rawValue: text.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                return value
+            }
+            return WidgetDesign(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .classic
+        }
+        set {
+            UserDefaults.standard.set(newValue.rawValue, forKey: key)
+            if let url = fileURL {
+                try? newValue.rawValue.write(to: url, atomically: true, encoding: .utf8)
+            }
+        }
+    }
+}
+
 /// Spotify login, shared so the widget can refresh tokens on its own.
 struct SpotifySession: Codable {
     var clientID: String
