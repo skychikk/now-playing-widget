@@ -19,7 +19,7 @@ struct StatsView: View {
     private var interval: DateInterval { period.interval(customStart: customStart, customEnd: customEnd) }
 
     var body: some View {
-        let stats = ListeningStats(plays: log.plays, interval: interval)
+        let stats = ListeningStats(plays: log.allPlays, interval: interval)
 
         NavigationStack {
             ScrollView {
@@ -37,11 +37,13 @@ struct StatsView: View {
                             hoursChart(stats, title: "Когда ты слушаешь")
                         }
                         sourcesCard(stats)
-                        rankedCard(title: "Топ артистов", symbol: "music.mic", items: stats.topArtists, circle: true)
-                        rankedCard(title: "Топ треков", symbol: "music.note", items: stats.topTracks, circle: false)
+                        rankedCard(title: "Топ артистов", symbol: "music.mic", items: stats.topArtists, circle: true,
+                                   note: "По минутам прослушивания за выбранный период")
+                        rankedCard(title: "Топ треков", symbol: "music.note", items: stats.topTracks, circle: false,
+                                   note: "По числу прослушиваний за выбранный период")
                         shareButton
                     }
-                    Text("Статистика собирается на этом iPhone: пока SkyTify открыт или включено «Мгновенное обновление», плюс последние 50 треков из Spotify.")
+                    Text("Статистика, история и «Сегодня» считаются из одного дневника SkyTify на этом iPhone: он пишет музыку, пока SkyTify открыт или включено «Мгновенное обновление», и подтягивает последние 50 треков из Spotify. Вкладка «Топ» показывает данные самого Spotify и медиатеки «Музыки», поэтому там цифры другие.")
                         .font(.footnote)
                         .foregroundStyle(.white.opacity(0.45))
                         .multilineTextAlignment(.center)
@@ -108,7 +110,7 @@ struct StatsView: View {
 
     private var intervalText: String {
         if period == .all {
-            guard let first = log.plays.last?.startedAt else { return "За всё время" }
+            guard let first = log.allPlays.last?.startedAt else { return "За всё время" }
             return "С \(first.formatted(.dateTime.day().month(.wide).year())) по сегодня"
         }
         let end = interval.end.addingTimeInterval(-1)
@@ -259,8 +261,9 @@ struct StatsView: View {
         }
     }
 
-    private func rankedCard(title: String, symbol: String, items: [ListeningStats.Ranked], circle: Bool) -> some View {
+    private func rankedCard(title: String, symbol: String, items: [ListeningStats.Ranked], circle: Bool, note: String) -> some View {
         Card(title: title, symbol: symbol, tint: circle ? .purple : accent) {
+            Text(note).font(.caption).foregroundStyle(.white.opacity(0.5))
             let maxValue = items.map(\.value).max() ?? 1
             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                 RankedRow(rank: index + 1, item: item, circle: circle,

@@ -78,6 +78,11 @@ struct TopView: View {
                 .pickerStyle(.segmented)
             }
 
+            Text("Это рейтинг самого Spotify: он учитывает всё, что ты слушал в Spotify на любых устройствах, поэтому отличается от «Статистики» SkyTify.")
+                .font(.caption)
+                .foregroundStyle(.white.opacity(0.5))
+                .frame(maxWidth: .infinity, alignment: .leading)
+
             if let errorText {
                 Card(title: "Не загрузилось", symbol: "exclamationmark.triangle.fill", tint: .orange) {
                     Text(errorText).cardText()
@@ -149,6 +154,7 @@ struct TopView: View {
     private var librarySection: some View {
         if let library {
             Card(title: "Медиатека «Музыки»", symbol: "music.note.house.fill", tint: Color(red: 0.98, green: 0.24, blue: 0.35)) {
+                Text("Счётчики прослушиваний, которые ведёт сама iOS, за всё время").font(.caption).foregroundStyle(.white.opacity(0.5))
                 HStack {
                     LibraryNumber(value: library.songCount.formatted(), label: "песен")
                     LibraryNumber(value: library.totalPlays.formatted(), label: "прослушиваний")

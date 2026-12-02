@@ -9,8 +9,8 @@ struct HistoryView: View {
 
     private var filtered: [Play] {
         let query = search.trimmingCharacters(in: .whitespaces)
-        guard !query.isEmpty else { return log.plays }
-        return log.plays.filter {
+        guard !query.isEmpty else { return log.allPlays }
+        return log.allPlays.filter {
             $0.title.localizedCaseInsensitiveContains(query) || $0.artist.localizedCaseInsensitiveContains(query)
         }
     }
@@ -31,7 +31,7 @@ struct HistoryView: View {
                         .listRowBackground(Color.clear)
                         .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
                 }
-                if log.plays.isEmpty {
+                if log.allPlays.isEmpty {
                     Card(title: "История пуста", symbol: "clock.arrow.circlepath", tint: .white) {
                         Text("Здесь появятся треки, которые ты слушаешь. Включи музыку, пока SkyTify открыт, или включи «Мгновенное обновление», чтобы история писалась и в фоне.")
                             .cardText()
@@ -42,7 +42,7 @@ struct HistoryView: View {
                 ForEach(days, id: \.day) { group in
                     Section {
                         ForEach(group.plays) { play in
-                            HistoryRow(play: play)
+                            HistoryRow(play: play, isLive: play.id == log.livePlay?.id)
                                 .contentShape(Rectangle())
                                 .onTapGesture {
                                     if let url = URL.spotify(play.uri) { openURL(url) }
@@ -73,7 +73,7 @@ struct HistoryView: View {
             .searchable(text: $search, prompt: "Трек или артист")
             .refreshable { await importSpotify() }
             .toolbar {
-                if !log.plays.isEmpty {
+                if !log.allPlays.isEmpty {
                     Menu {
                         Button("Очистить историю", systemImage: "trash", role: .destructive) { confirmClear = true }
                     } label: {
@@ -104,6 +104,7 @@ struct HistoryView: View {
 
 private struct HistoryRow: View {
     let play: Play
+    var isLive = false
 
     var body: some View {
         HStack(spacing: 12) {
@@ -121,8 +122,15 @@ private struct HistoryRow: View {
             }
             Spacer(minLength: 4)
             VStack(alignment: .trailing, spacing: 2) {
-                Text(play.startedAt.formatted(date: .omitted, time: .shortened))
-                    .font(.caption.weight(.semibold))
+                if isLive {
+                    Label("сейчас", systemImage: "waveform")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(SpotifyTag.green)
+                        .symbolEffect(.variableColor.iterative)
+                } else {
+                    Text(play.startedAt.formatted(date: .omitted, time: .shortened))
+                        .font(.caption.weight(.semibold))
+                }
                 Text(TimeFormat.clock(play.listened))
                     .font(.caption2)
                     .foregroundStyle(.white.opacity(0.5))

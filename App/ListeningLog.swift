@@ -15,7 +15,7 @@ struct Play: Codable, Identifiable, Hashable {
     var artworkURL: String?
     var uri: String?
 
-    var key: String { "\(source)|\(title)|\(artist)" }
+    var key: String { PlayKey.make(source: source, title: title, artist: artist) }
     var mainArtist: String {
         artist.components(separatedBy: ", ").first ?? artist
     }
@@ -51,7 +51,18 @@ struct PlaybackObservation {
                   artworkURL: track.artworkURL, uri: track.uri)
     }
 
-    var key: String { "\(source.rawValue)|\(title)|\(artist)" }
+    var key: String { PlayKey.make(source: source.rawValue, title: title, artist: artist) }
+}
+
+/// One identity for a track however it was read (spaces, letter case,
+/// featured artists), so the diary never splits a play in two.
+enum PlayKey {
+    static func make(source: String, title: String, artist: String) -> String {
+        let mainArtist = artist.components(separatedBy: ", ").first ?? artist
+        return [source, title, mainArtist]
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+            .joined(separator: "|")
+    }
 }
 
 /// SkyTify's own listening diary. It is filled while the app is open, in the
@@ -62,10 +73,26 @@ final class ListeningLog: ObservableObject {
     static let shared = ListeningLog()
 
     @Published private(set) var plays: [Play] = []
+    /// The track playing right now, once it counts as listened.
+    @Published private(set) var livePlay: Play?
+
+    /// Saved plays plus the one in progress: what every tab shows.
+    var allPlays: [Play] {
+        guard let livePlay, !plays.contains(where: { isSamePlay($0, livePlay) }) else { return plays }
+        return [livePlay] + plays
+    }
 
     /// A track counts once it was listened to for this long (Spotify uses 30 s).
     private let minimumListen: Double = 30
-    private var current: Play?
+    private var current: Play? {
+        didSet {
+            if let current, current.listened >= min(minimumListen, current.duration * 0.5) {
+                livePlay = current
+            } else if livePlay != nil {
+                livePlay = nil
+            }
+        }
+    }
     private var currentIsPlaying = false
     private var lastTick: Date?
 
@@ -132,8 +159,12 @@ final class ListeningLog: ObservableObject {
         guard let play = current else { return }
         current = nil
         guard play.listened >= min(minimumListen, play.duration * 0.5) else { return }
-        // Spotify's history may already have it.
-        guard !plays.contains(where: { isSamePlay($0, play) }) else { return }
+        // Spotify's history may already have it: keep the longer listening time.
+        if let index = plays.firstIndex(where: { isSamePlay($0, play) }) {
+            plays[index].listened = max(plays[index].listened, play.listened)
+            save()
+            return
+        }
         plays.append(play)
         plays.sort { $0.startedAt > $1.startedAt }
         save()
@@ -162,7 +193,12 @@ final class ListeningLog: ObservableObject {
                 artworkURL: (images.first { ($0.width ?? 0) >= 250 } ?? images.last)?.url,
                 uri: track.uri
             )
-            if !plays.contains(where: { isSamePlay($0, play) }) {
+            if let index = plays.firstIndex(where: { isSamePlay($0, play) }) {
+                if play.listened > plays[index].listened {
+                    plays[index].listened = play.listened
+                    added = true
+                }
+            } else {
                 plays.append(play)
                 added = true
             }
@@ -178,6 +214,10 @@ final class ListeningLog: ObservableObject {
     }
 
     func delete(_ play: Play) {
+        if play.id == livePlay?.id {
+            current = nil
+            return
+        }
         plays.removeAll { $0.id == play.id }
         save()
     }
@@ -185,6 +225,7 @@ final class ListeningLog: ObservableObject {
     func clear() {
         plays.removeAll()
         current = nil
+        livePlay = nil
         save()
     }
 

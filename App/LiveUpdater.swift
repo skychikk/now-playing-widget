@@ -96,8 +96,9 @@ final class LiveUpdater: ObservableObject {
             parts.append("a|\(item.persistentID)|\(isPlaying)|\(music.shuffleMode.rawValue)|\(music.repeatMode.rawValue)")
             appleObservation = PlaybackObservation(
                 source: .appleMusic,
-                title: item.title ?? "Без названия",
-                artist: item.artist ?? "Неизвестный исполнитель",
+                // Same names as the widget's MusicReader, so both paths log one track.
+                title: item.title.nonEmpty ?? "Без названия",
+                artist: item.artist.nonEmpty ?? item.albumArtist.nonEmpty ?? "Неизвестный исполнитель",
                 album: item.albumTitle ?? "",
                 duration: item.playbackDuration,
                 isPlaying: isPlaying
@@ -112,7 +113,7 @@ final class LiveUpdater: ObservableObject {
                 spotifyObservation = PlaybackObservation(
                     source: .spotify,
                     title: item.name,
-                    artist: item.artists?.map(\.name).joined(separator: ", ") ?? item.show?.name ?? "Spotify",
+                    artist: (item.artists?.map(\.name).joined(separator: ", ")).nonEmpty ?? item.show?.name ?? "Spotify",
                     album: item.album?.name ?? "",
                     duration: Double(item.duration_ms) / 1000,
                     isPlaying: state.is_playing,
