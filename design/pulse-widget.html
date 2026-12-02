@@ -54,6 +54,17 @@ body {
 button { font: inherit; color: inherit; }
 p { margin: 0; }
 
+/* фон страницы: два слоя, плавно меняются (для гаммы «под обложку») */
+.page-bg {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.6s var(--spring);
+}
+.page-bg.on { opacity: 1; }
+
 .page {
   max-width: 940px;
   margin: 0 auto;
@@ -557,6 +568,7 @@ html[data-theme="light"] .app-name { color: #0F172A; text-shadow: 0 1px 4px rgba
    ========================================================= */
 .panel {
   background: var(--card);
+  transition: background-color 0.6s var(--spring);
   border: 1px solid var(--line);
   border-radius: 24px;
   padding: 20px;
@@ -617,7 +629,7 @@ html[data-theme="light"] .app-name { color: #0F172A; text-shadow: 0 1px 4px rgba
   white-space: nowrap;
   transition: transform .45s var(--bounce);
 }
-.seg button[aria-checked="true"] { background: var(--text); color: var(--bg); }
+.seg button[aria-checked="true"] { background: var(--ui-accent, var(--text)); color: var(--ui-on, var(--bg)); }
 .swatch {
   position: relative;
   width: 44px;
@@ -638,7 +650,16 @@ html[data-theme="light"] .app-name { color: #0F172A; text-shadow: 0 1px 4px rgba
   box-shadow: 0 0 0 1px var(--line);
   transition: transform .45s var(--bounce);
 }
-.swatch[aria-checked="true"] span { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--text); transform: scale(1.06); }
+.swatch[aria-checked="true"] span { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--ui-accent, var(--text)); transform: scale(1.06); }
+.swatch.from-cover span { position: relative; }
+.swatch.from-cover span::after {
+  content: "";
+  position: absolute;
+  inset: 8px;
+  background: rgba(255,255,255,.92);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M19 3.4v11.4a3.2 3.2 0 1 1-2-3V8.2l-8 1.7v7a3.2 3.2 0 1 1-2-3V6.3c0-.6.4-1.1 1-1.2l9.8-2.1c.6-.1 1.2.3 1.2 1Z'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M19 3.4v11.4a3.2 3.2 0 1 1-2-3V8.2l-8 1.7v7a3.2 3.2 0 1 1-2-3V6.3c0-.6.4-1.1 1-1.2l9.8-2.1c.6-.1 1.2.3 1.2 1Z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
 .swatch.custom span {
   background: conic-gradient(#F87171, #FBBF24, #34D399, #22D3EE, #818CF8, #F472B6, #F87171);
 }
@@ -692,6 +713,8 @@ html[data-theme="light"] .app-name { color: #0F172A; text-shadow: 0 1px 4px rgba
 </style>
 </head>
 <body>
+<div class="page-bg" aria-hidden="true"></div>
+<div class="page-bg" aria-hidden="true"></div>
 
 <main class="page">
   <header class="page-head" data-enter style="--i:0">
@@ -806,6 +829,13 @@ html[data-theme="light"] .app-name { color: #0F172A; text-shadow: 0 1px 4px rgba
         <button role="radio" data-value="light" aria-checked="false">Светлая</button>
       </div>
     </div>
+    <div class="panel-group">
+      <span class="panel-label">Цветовая гамма</span>
+      <div class="seg" role="radiogroup" aria-label="Цветовая гамма" data-group="gamma">
+        <button role="radio" data-value="cover" aria-checked="true">Под обложку</button>
+        <button role="radio" data-value="default" aria-checked="false">Обычная</button>
+      </div>
+    </div>
     <div class="panel-group wide">
       <span class="panel-label">Иконки на экране «Домой»</span>
       <div class="seg" role="radiogroup" aria-label="Стиль иконок" data-group="icons">
@@ -865,6 +895,7 @@ html[data-theme="light"] .app-name { color: #0F172A; text-shadow: 0 1px 4px rgba
 
   /* Обои: [тёмная версия, светлая версия] */
   const WALLPAPERS = [
+    { name: 'Обложка трека', cover: true }, // размытая обложка текущего трека
     { name: 'Аврора',
       dark:  'radial-gradient(40% 45% at 18% 22%, #7C3AED 0%, transparent 70%), radial-gradient(45% 40% at 85% 28%, #DB2777 0%, transparent 70%), radial-gradient(55% 45% at 45% 92%, #0EA5E9 0%, transparent 72%), #0B0B1F',
       light: 'radial-gradient(40% 45% at 18% 22%, #C4B5FD 0%, transparent 70%), radial-gradient(45% 40% at 85% 28%, #F9A8D4 0%, transparent 70%), radial-gradient(55% 45% at 45% 92%, #7DD3FC 0%, transparent 72%), #EEF0FB' },
@@ -901,8 +932,9 @@ html[data-theme="light"] .app-name { color: #0F172A; text-shadow: 0 1px 4px rgba
     elapsed: START_AT,
     theme: 'dark',
     icons: 'color',
-    tint: TINTS[0],
-    wallpaper: 0,
+    tint: 'cover',       // 'cover' — оттенок берётся из обложки
+    wallpaper: 0,        // 0 — обои из обложки трека
+    gamma: 'cover',      // 'cover' — цвета страницы под обложку, 'default' — обычные
     liked: false,
     shuffle: false,
     repeat: false,
@@ -924,7 +956,7 @@ html[data-theme="light"] .app-name { color: #0F172A; text-shadow: 0 1px 4px rgba
   /* Цвета волны для текущего стиля иконок */
   function targetWaveColors() {
     if (state.icons === 'tinted') {
-      const t = hexToRgb(state.tint);
+      const t = hexToRgb(effectiveTint());
       const lightUI = state.theme === 'light';
       return { a: lightUI ? mix(t, [15, 23, 42], 0.25) : mix(t, [255, 255, 255], 0.35), b: t, glow: t };
     }
@@ -1001,7 +1033,7 @@ html[data-theme="light"] .app-name { color: #0F172A; text-shadow: 0 1px 4px rgba
         <g fill="#FFF7ED" opacity=".5"><rect x="56" y="150" width="88" height="3" rx="1.5"/><rect x="72" y="160" width="56" height="3" rx="1.5"/><rect x="86" y="170" width="28" height="3" rx="1.5"/></g>
         <path d="M44 62 l6 4 6-4 M150 48 l5 3 5-3" stroke="#7C2D12" stroke-width="1.6" fill="none" stroke-linecap="round" opacity=".55"/>`;
     }
-    return `<svg viewBox="0 0 200 200" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${body}</svg>`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${body}</svg>`;
   }
 
   function setCover(el, t, dir) {
@@ -1181,6 +1213,7 @@ html[data-theme="light"] .app-name { color: #0F172A; text-shadow: 0 1px 4px rgba
   const remainEl = document.querySelector('[data-remain]');
   const waves = $$('canvas[data-wave]').map((c) => new Wave(c));
   const wpLayers = $$('.wp-layer');
+  const pageBgLayers = $$('.page-bg');
   const widgets = $$('.widget');
   const pillPlay = document.getElementById('pillPlay');
 
@@ -1243,14 +1276,58 @@ html[data-theme="light"] .app-name { color: #0F172A; text-shadow: 0 1px 4px rgba
     root.style.setProperty('--beat', `${(60 / t.bpm).toFixed(3)}s`);
   }
 
+  /* оттенок для тонированных иконок: свой или из обложки */
+  function effectiveTint() {
+    return state.tint === 'cover' ? track().accent : state.tint;
+  }
+
+  /* обои: готовые или размытая обложка текущего трека */
+  function wallpaperCSS() {
+    const w = WALLPAPERS[state.wallpaper];
+    if (!w.cover) return w[state.theme];
+    const t = track();
+    const svg = encodeURIComponent(artSVG(t));
+    const veil = state.theme === 'light'
+      ? 'linear-gradient(rgba(255,255,255,.38), rgba(255,255,255,.28))'
+      : 'linear-gradient(rgba(5,5,15,.22), rgba(5,5,15,.4))';
+    return `${veil}, url("data:image/svg+xml,${svg}") center / cover no-repeat, ${t.from}`;
+  }
+
+  /* цветовая гамма страницы: обычная или под обложку */
+  function applyGamma() {
+    const t = track();
+    const light = state.theme === 'light';
+    let bg;
+    if (state.gamma === 'cover') {
+      const from = hexToRgb(t.from), to = hexToRgb(t.to);
+      const base = light ? mix(from, [255, 255, 255], 0.9) : mix(from, [7, 7, 15], 0.88);
+      bg = `radial-gradient(60% 45% at 12% 0%, ${rgba(from, light ? 0.22 : 0.34)}, transparent 70%), radial-gradient(55% 45% at 92% 8%, ${rgba(to, light ? 0.2 : 0.26)}, transparent 70%), ${rgba(base)}`;
+      root.style.setProperty('--card', rgba(light ? mix(from, [255, 255, 255], 0.93) : mix(from, [20, 20, 40], 0.82)));
+      root.style.setProperty('--ui-accent', t.accent);
+      root.style.setProperty('--ui-on', '#0B0B16');
+    } else {
+      bg = light ? '#E7E9F3' : '#0F0F23';
+      ['--card', '--ui-accent', '--ui-on'].forEach((name) => root.style.setProperty(name, ''));
+    }
+    crossfade(pageBgLayers, bg);
+  }
+
+  /* кружки «из обложки» показывают цвета текущего трека */
+  function paintCoverSwatches() {
+    const t = track();
+    $$('.swatch.from-cover').forEach((s) => s.style.setProperty('--c', `linear-gradient(135deg, ${t.from}, ${t.to})`));
+  }
+
   function applyLook() {
     const look = `${state.icons}-${state.theme}`;
     root.dataset.look = look;
     root.dataset.theme = state.theme;
-    root.style.setProperty('--tint', state.tint);
+    root.style.setProperty('--tint', effectiveTint());
     $$('.shade').forEach((s) => s.classList.toggle('on', s.dataset.look.split(' ').includes(look)));
     $$('.app-icon .lay').forEach((l) => l.classList.toggle('on', l.classList.contains(state.icons)));
-    crossfade(wpLayers, WALLPAPERS[state.wallpaper][state.theme]);
+    crossfade(wpLayers, wallpaperCSS());
+    applyGamma();
+    paintCoverSwatches();
     retargetColors();
   }
 
@@ -1273,7 +1350,7 @@ html[data-theme="light"] .app-name { color: #0F172A; text-shadow: 0 1px 4px rgba
       artists.forEach((el) => { el.textContent = t.artist; });
     }
     applyTrackColors();
-    retargetColors();
+    applyLook(); // обои, гамма и оттенок «из обложки» следуют за треком
     lastSecond = -1;
   }
 
@@ -1398,6 +1475,7 @@ html[data-theme="light"] .app-name { color: #0F172A; text-shadow: 0 1px 4px rgba
   function markTint() {
     tintBox.querySelectorAll('button.swatch').forEach((s) => s.setAttribute('aria-checked', String(s.dataset.value === state.tint)));
   }
+  tintBox.insertAdjacentHTML('beforeend', `<button class="swatch from-cover" role="radio" aria-label="Оттенок из обложки трека" data-value="cover"><span></span></button>`);
   TINTS.forEach((c) => {
     tintBox.insertAdjacentHTML('beforeend', `<button class="swatch" role="radio" aria-label="Оттенок ${c}" data-value="${c}" style="--c:${c}"><span></span></button>`);
   });
@@ -1418,7 +1496,9 @@ html[data-theme="light"] .app-name { color: #0F172A; text-shadow: 0 1px 4px rgba
   /* обои */
   const wpBox = document.querySelector('[data-group="wallpaper"]');
   WALLPAPERS.forEach((w, i) => {
-    wpBox.insertAdjacentHTML('beforeend', `<button class="swatch" role="radio" aria-label="Обои «${w.name}»" data-index="${i}" style="--c:${w.dark}"><span></span></button>`);
+    wpBox.insertAdjacentHTML('beforeend', w.cover
+      ? `<button class="swatch from-cover" role="radio" aria-label="Обои «${w.name}»" data-index="${i}"><span></span></button>`
+      : `<button class="swatch" role="radio" aria-label="Обои «${w.name}»" data-index="${i}" style="--c:${w.dark}"><span></span></button>`);
   });
   const markWallpaper = () => wpBox.querySelectorAll('.swatch').forEach((s) => s.setAttribute('aria-checked', String(Number(s.dataset.index) === state.wallpaper)));
   wpBox.addEventListener('click', (e) => {
