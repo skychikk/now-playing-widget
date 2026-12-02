@@ -1,5 +1,6 @@
 import Charts
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct StatsView: View {
     @EnvironmentObject private var spotify: SpotifyConnection
@@ -10,6 +11,9 @@ struct StatsView: View {
     @State private var customStart = Calendar.current.date(byAdding: .day, value: -13, to: Date()) ?? Date()
     @State private var customEnd = Date()
     @State private var shareImage: Image?
+    @State private var showImporter = false
+    @State private var isImporting = false
+    @State private var importMessage: AppMessage?
     @Environment(\.displayScale) private var displayScale
 
     private let pink = Color(red: 0.98, green: 0.24, blue: 0.35)
@@ -43,7 +47,8 @@ struct StatsView: View {
                                    note: "По числу прослушиваний за выбранный период")
                         shareButton
                     }
-                    Text("Статистика, история и «Сегодня» считаются из одного дневника SkyTify на этом iPhone: он пишет музыку, пока SkyTify открыт или включено «Мгновенное обновление», и подтягивает последние 50 треков из Spotify. Вкладка «Топ» показывает данные самого Spotify и медиатеки «Музыки», поэтому там цифры другие.")
+                    historyImportCard
+                    Text("Статистика, история и «Сегодня» считаются из одного дневника SkyTify на этом iPhone: он пишет музыку, пока SkyTify открыт или включено «Мгновенное обновление», подтягивает последние 50 треков из Spotify и всю историю из загруженного файла. Вкладка «Топ» показывает данные самого Spotify и медиатеки «Музыки», поэтому там цифры другие.")
                         .font(.footnote)
                         .foregroundStyle(.white.opacity(0.45))
                         .multilineTextAlignment(.center)
@@ -56,6 +61,13 @@ struct StatsView: View {
             .background(AppBackground())
             .navigationTitle("Статистика")
             .refreshable { await importSpotify() }
+            .fileImporter(isPresented: $showImporter, allowedContentTypes: [.json], allowsMultipleSelection: true) { result in
+                guard case .success(let urls) = result, !urls.isEmpty else { return }
+                Task { await importExport(urls) }
+            }
+            .alert(item: $importMessage) { message in
+                Alert(title: Text(message.title), message: Text(message.text), dismissButton: .default(Text("OK")))
+            }
         }
         .foregroundStyle(.white)
         .task { await importSpotify() }
@@ -118,7 +130,9 @@ struct StatsView: View {
         if Calendar.current.isDate(interval.start, inSameDayAs: end) {
             return interval.start.formatted(style.weekday(.wide))
         }
-        return "\(interval.start.formatted(style)) — \(end.formatted(style.year()))"
+        let calendar = Calendar.current
+        let sameYear = calendar.component(.year, from: interval.start) == calendar.component(.year, from: end)
+        return "\(interval.start.formatted(sameYear ? style : style.year())) — \(end.formatted(style.year()))"
     }
 
     // MARK: Blocks
@@ -172,10 +186,12 @@ struct StatsView: View {
     }
 
     private func daysChart(_ stats: ListeningStats) -> some View {
-        Card(title: "По дням", symbol: "calendar", tint: accent) {
+        let unit = stats.bucketUnit
+        let title = unit == .day ? "По дням" : (unit == .weekOfYear ? "По неделям" : "По месяцам")
+        return Card(title: title, symbol: "calendar", tint: accent) {
             Chart(stats.days) { day in
                 BarMark(
-                    x: .value("День", day.day, unit: .day),
+                    x: .value("Период", day.day, unit: unit),
                     y: .value("Минуты", day.minutes)
                 )
                 .foregroundStyle(LinearGradient(colors: [accent, .purple], startPoint: .top, endPoint: .bottom))
@@ -189,13 +205,17 @@ struct StatsView: View {
             }
             .chartXAxis {
                 AxisMarks(values: .automatic(desiredCount: 6)) { _ in
-                    AxisValueLabel(format: .dateTime.day().month(.abbreviated)).foregroundStyle(.white.opacity(0.6))
+                    if unit == .month {
+                        AxisValueLabel(format: .dateTime.month(.abbreviated).year(.twoDigits)).foregroundStyle(.white.opacity(0.6))
+                    } else {
+                        AxisValueLabel(format: .dateTime.day().month(.abbreviated)).foregroundStyle(.white.opacity(0.6))
+                    }
                 }
             }
             .environment(\.locale, Locale(identifier: "ru_RU"))
             .frame(height: 170)
             if let best = stats.days.max(by: { $0.minutes < $1.minutes }), best.minutes > 0 {
-                Text("Самый музыкальный день — \(best.day.formatted(.dateTime.day().month(.wide).locale(Locale(identifier: "ru_RU")))): \(RussianPlural.minutes(Int(best.minutes.rounded())))")
+                Text(bestText(best, unit: unit))
                     .cardText()
             }
         }
@@ -270,6 +290,79 @@ struct StatsView: View {
                           fraction: item.value / max(maxValue, 0.0001),
                           valueText: circle ? item.subtitle : "\(Int(item.value)) ×")
             }
+        }
+    }
+
+    // MARK: Full Spotify history
+
+    private var historyImportCard: some View {
+        Card(title: "Вся история Spotify", symbol: "tray.and.arrow.down.fill", tint: SpotifyTag.green) {
+            Text("Spotify отдаёт приложениям только последние 50 треков. Всю историю за годы можно загрузить файлом из твоих данных Spotify — тогда «Всё время» покажет всё с первого дня аккаунта.")
+                .cardText()
+            DisclosureGroup("Как получить файл") {
+                VStack(alignment: .leading, spacing: 8) {
+                    Step(1, "Открой spotify.com → Аккаунт → «Конфиденциальность» (кнопка ниже).")
+                    Step(2, "В «Скачать свои данные» отметь «Расширенная история потоковой передачи» и нажми «Запросить данные».")
+                    Step(3, "Подтверди запрос в письме от Spotify. Архив придёт на почту: обычно за несколько дней, максимум за 30.")
+                    Step(4, "Скачай архив из письма → в «Файлах» нажми на него, чтобы распаковать.")
+                    Step(5, "Нажми «Загрузить файлы» и выбери все Streaming_History_Audio_….json.")
+                    Link(destination: URL(string: "https://www.spotify.com/account/privacy/")!) {
+                        Label("Открыть «Конфиденциальность» Spotify", systemImage: "safari")
+                    }
+                    .padding(.top, 4)
+                }
+                .padding(.top, 8)
+            }
+            .font(.subheadline.weight(.semibold))
+            .tint(.white)
+            Button {
+                showImporter = true
+            } label: {
+                HStack {
+                    if isImporting { ProgressView().tint(.black) }
+                    Label(isImporting ? "Загружаю…" : "Загрузить файлы", systemImage: "doc.badge.plus")
+                        .fontWeight(.bold)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 4)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(SpotifyTag.green)
+            .foregroundStyle(.black)
+            .disabled(isImporting)
+        }
+    }
+
+    private func importExport(_ urls: [URL]) async {
+        isImporting = true
+        defer { isImporting = false }
+        let summary = await log.importSpotifyExport(urls)
+        if summary.files == 0 {
+            importMessage = AppMessage(title: "Не получилось прочитать файлы",
+                                       text: "Выбери файлы Streaming_History_Audio_….json (или StreamingHistory_music_….json) из распакованного архива Spotify.")
+            return
+        }
+        var lines = ["Добавлено прослушиваний: \(summary.added.formatted())"]
+        if let earliest = summary.earliest {
+            lines.append("История с \(earliest.formatted(.dateTime.day().month(.wide).year().locale(Locale(identifier: "ru_RU"))))")
+        }
+        if summary.duplicates > 0 { lines.append("Уже были: \(summary.duplicates.formatted())") }
+        if summary.skipped > 0 { lines.append("Пропущено (подкасты и треки короче 30 секунд): \(summary.skipped.formatted())") }
+        if !summary.unreadable.isEmpty { lines.append("Не прочитались: \(summary.unreadable.joined(separator: ", "))") }
+        importMessage = AppMessage(title: "История загружена 🎉", text: lines.joined(separator: "\n"))
+        if summary.added > 0 { periodRaw = StatsPeriod.all.rawValue }
+    }
+
+    private func bestText(_ best: ListeningStats.DayMinutes, unit: Calendar.Component) -> String {
+        let ru = Locale(identifier: "ru_RU")
+        let minutes = RussianPlural.minutes(Int(best.minutes.rounded()))
+        switch unit {
+        case .month:
+            return "Самый музыкальный месяц — \(best.day.formatted(.dateTime.month(.wide).year().locale(ru))): \(minutes)"
+        case .weekOfYear:
+            return "Самая музыкальная неделя — с \(best.day.formatted(.dateTime.day().month(.wide).year().locale(ru))): \(minutes)"
+        default:
+            return "Самый музыкальный день — \(best.day.formatted(.dateTime.day().month(.wide).locale(ru))): \(minutes)"
         }
     }
 

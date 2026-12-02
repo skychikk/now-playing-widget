@@ -229,10 +229,142 @@ final class ListeningLog: ObservableObject {
         save()
     }
 
+    /// Saves off the main thread, in order (years of history can be many MB).
+    private static let saveQueue = DispatchQueue(label: "skytify.listening-log.save", qos: .utility)
+
     private func save() {
-        if let data = try? JSONEncoder().encode(plays) {
-            try? data.write(to: fileURL, options: .atomic)
+        let snapshot = plays
+        let url = fileURL
+        Self.saveQueue.async {
+            if let data = try? JSONEncoder().encode(snapshot) {
+                try? data.write(to: url, options: .atomic)
+            }
         }
+    }
+
+    // MARK: Spotify data export
+
+    struct ImportSummary {
+        let files: Int
+        let added: Int
+        let duplicates: Int
+        let skipped: Int
+        let unreadable: [String]
+        let earliest: Date?
+    }
+
+    /// Imports the files from Spotify's "Download your data": the lifetime
+    /// "Extended streaming history" (Streaming_History_Audio_*.json) or the
+    /// one-year "Account data" (StreamingHistory_music_*.json).
+    func importSpotifyExport(_ urls: [URL]) async -> ImportSummary {
+        let parsed = await Task.detached(priority: .userInitiated) {
+            SpotifyExportParser.parse(urls)
+        }.value
+
+        // Match by track + the minute it ended (±1), fast even for years of plays.
+        var seen = Set<String>()
+        for play in plays { seen.insert(Self.endKey(play, offset: 0)) }
+        var added = 0
+        var duplicates = 0
+        for play in parsed.plays {
+            if (-1...1).contains(where: { seen.contains(Self.endKey(play, offset: $0)) }) {
+                duplicates += 1
+                continue
+            }
+            seen.insert(Self.endKey(play, offset: 0))
+            plays.append(play)
+            added += 1
+        }
+        if added > 0 {
+            plays.sort { $0.startedAt > $1.startedAt }
+            save()
+        }
+        return ImportSummary(files: parsed.files, added: added, duplicates: duplicates, skipped: parsed.skipped,
+                             unreadable: parsed.unreadable, earliest: parsed.plays.map(\.startedAt).min())
+    }
+
+    private static func endKey(_ play: Play, offset: Int) -> String {
+        let minute = Int((play.startedAt.timeIntervalSince1970 + play.listened) / 60) + offset
+        return "\(play.key)|\(minute)"
+    }
+}
+
+/// Reads Spotify's personal data export.
+enum SpotifyExportParser {
+    struct Result {
+        var plays: [Play] = []
+        var files = 0
+        var skipped = 0
+        var unreadable: [String] = []
+    }
+
+    static func parse(_ urls: [URL]) -> Result {
+        var result = Result()
+        let iso = ISO8601DateFormatter()
+        let legacy = DateFormatter()
+        legacy.locale = Locale(identifier: "en_US_POSIX")
+        legacy.timeZone = TimeZone(identifier: "UTC")
+        legacy.dateFormat = "yyyy-MM-dd HH:mm"
+
+        for url in urls {
+            let granted = url.startAccessingSecurityScopedResource()
+            defer { if granted { url.stopAccessingSecurityScopedResource() } }
+
+            guard let data = try? Data(contentsOf: url),
+                  let entries = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
+                result.unreadable.append(url.lastPathComponent)
+                continue
+            }
+            result.files += 1
+
+            for entry in entries {
+                let title: String?
+                let artist: String?
+                let album: String?
+                let ended: Date?
+                let milliseconds: Double
+                var uri: String?
+
+                if let ts = entry["ts"] as? String {
+                    // Extended streaming history (podcasts have no track name and are skipped)
+                    title = entry["master_metadata_track_name"] as? String
+                    artist = entry["master_metadata_album_artist_name"] as? String
+                    album = entry["master_metadata_album_album_name"] as? String
+                    ended = iso.date(from: ts)
+                    milliseconds = (entry["ms_played"] as? NSNumber)?.doubleValue ?? 0
+                    uri = entry["spotify_track_uri"] as? String
+                } else if let endTime = entry["endTime"] as? String {
+                    // Account data (last year)
+                    title = entry["trackName"] as? String
+                    artist = entry["artistName"] as? String
+                    album = nil
+                    ended = legacy.date(from: endTime)
+                    milliseconds = (entry["msPlayed"] as? NSNumber)?.doubleValue ?? 0
+                } else {
+                    result.skipped += 1
+                    continue
+                }
+
+                // Spotify itself counts a stream after 30 seconds.
+                guard let title, let artist, let ended, !title.isEmpty, milliseconds >= 30_000 else {
+                    result.skipped += 1
+                    continue
+                }
+                let listened = milliseconds / 1000
+                result.plays.append(Play(
+                    source: TrackSource.spotify.rawValue,
+                    title: title,
+                    artist: artist,
+                    album: album ?? "",
+                    duration: listened,
+                    startedAt: ended.addingTimeInterval(-listened),
+                    listened: listened,
+                    artworkURL: nil,
+                    uri: uri
+                ))
+            }
+        }
+        return result
     }
 }
 
@@ -298,6 +430,8 @@ struct ListeningStats {
     let topArtists: [Ranked]
     let topTracks: [Ranked]
     let days: [DayMinutes]
+    /// .day, .weekOfYear or .month: what one bar in `days` stands for.
+    let bucketUnit: Calendar.Component
     let hours: [HourMinutes]
     let spotifyMinutes: Double
     let appleMinutes: Double
@@ -351,18 +485,26 @@ struct ListeningStats {
             .map { Ranked(id: $0.key, title: $0.value.play.title, subtitle: $0.value.play.artist,
                           value: Double($0.value.count), artworkURL: $0.value.play.artworkURL, uri: $0.value.play.uri) }
 
-        // Minutes per day (for "all time", from the first play)
+        // Minutes per day, week or month, depending on how long the period is
         let firstDay = calendar.startOfDay(for: max(interval.start, allPlays.last?.startedAt ?? now))
         let lastDay = calendar.startOfDay(for: min(interval.end.addingTimeInterval(-1), now))
-        var perDay: [Date: Double] = [:]
+        let spanDays = (calendar.dateComponents([.day], from: firstDay, to: lastDay).day ?? 0) + 1
+        let unit: Calendar.Component = spanDays <= 62 ? .day : (spanDays <= 400 ? .weekOfYear : .month)
+        bucketUnit = unit
+        func bucket(_ date: Date) -> Date {
+            calendar.dateInterval(of: unit, for: date)?.start ?? calendar.startOfDay(for: date)
+        }
+        var perBucket: [Date: Double] = [:]
         for play in plays {
-            perDay[calendar.startOfDay(for: play.startedAt), default: 0] += play.listened / 60
+            perBucket[bucket(play.startedAt), default: 0] += play.listened / 60
         }
         var days: [DayMinutes] = []
-        var day = firstDay
-        while day <= lastDay && days.count < 400 {
-            days.append(DayMinutes(day: day, minutes: perDay[day] ?? 0))
-            day = calendar.date(byAdding: .day, value: 1, to: day)!
+        var cursor = bucket(firstDay)
+        let lastBucket = bucket(lastDay)
+        while cursor <= lastBucket {
+            days.append(DayMinutes(day: cursor, minutes: perBucket[cursor] ?? 0))
+            guard let next = calendar.date(byAdding: unit, value: 1, to: cursor) else { break }
+            cursor = next
         }
         self.days = days
 
