@@ -34,6 +34,11 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             build
 
+      - name: Read the version
+        run: |
+          VERSION=$(awk -F'"' '/MARKETING_VERSION/ {print $2; exit}' project.yml)
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
       - name: Package .ipa
         run: |
           mkdir -p Payload
@@ -44,9 +49,9 @@ jobs:
           codesign --force --sign - --entitlements Widget/SkyTifyWidget.entitlements Payload/SkyTify.app/PlugIns/SkyTifyWidget.appex
           codesign --force --sign - --entitlements App/SkyTify.entitlements Payload/SkyTify.app
           codesign -d --entitlements - Payload/SkyTify.app/PlugIns/SkyTifyWidget.appex | grep -q application-groups
-          zip -qr SkyTify.ipa Payload
+          zip -qr "SkyTify-$VERSION.ipa" Payload
 
       - uses: actions/upload-artifact@v4
         with:
-          name: SkyTify-ipa
-          path: SkyTify.ipa
+          name: SkyTify-${{ env.VERSION }}-ipa
+          path: SkyTify-${{ env.VERSION }}.ipa

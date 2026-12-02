@@ -15,6 +15,10 @@ struct ContentView: View {
 
     private var palette: Palette { nowPlaying?.track?.palette ?? .idle }
 
+    private var appVersion: String {
+        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "?"
+    }
+
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -80,6 +84,9 @@ struct ContentView: View {
             Text("Виджет «Сейчас играет» для Spotify и «Музыки»")
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(.white.opacity(0.7))
+            Text("версия \(appVersion)")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.white.opacity(0.4))
         }
         .padding(.top, 24)
     }
