@@ -1,0 +1,1488 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="dark" data-look="color-dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pulse — музыкальный виджет</title>
+<style>
+/* =========================================================
+   БАЗОВЫЕ ЦВЕТА И НАСТРОЙКИ (их можно менять)
+   ========================================================= */
+:root {
+  --bg: #0F0F23;          /* фон страницы */
+  --card: #1B1B30;        /* фон панели с кнопками */
+  --text: #F8FAFC;        /* основной текст */
+  --text2: #94A3B8;       /* второстепенный текст */
+  --line: rgba(255, 255, 255, 0.12);
+  --spring: cubic-bezier(0.32, 0.72, 0, 1);   /* «пружинная» плавность */
+  --bounce: cubic-bezier(0.34, 1.56, 0.64, 1); /* отскок кнопки */
+  --tint: #A78BFA;        /* цвет для «тонированных» иконок */
+  --beat: 0.58s;          /* длительность одного удара (меняется под трек) */
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", system-ui, sans-serif;
+
+  /* цвета внутри виджетов (меняются вместе со стилем иконок) */
+  --w-text: #F8FAFC;
+  --w-text2: #94A3B8;
+  --w-track: rgba(255, 255, 255, 0.16);
+  --w-btn: #F8FAFC;
+  --w-btn-icon: #0F0F23;
+}
+html[data-theme="light"] {
+  --bg: #E7E9F3;
+  --card: #FFFFFF;
+  --text: #0F172A;
+  --text2: #475569;
+  --line: rgba(15, 23, 42, 0.1);
+}
+/* Стили виджета под разные режимы экрана «Домой» */
+html[data-look="color-light"]  { --w-text: #0F172A; --w-text2: #475569; --w-track: rgba(15,23,42,.12); --w-btn: #0F172A; --w-btn-icon: #FFFFFF; }
+html[data-look="tinted-dark"]  { --w-text: color-mix(in srgb, var(--tint) 28%, #FFFFFF); --w-text2: color-mix(in srgb, var(--tint) 45%, #A3ACBD); --w-track: color-mix(in srgb, var(--tint) 22%, transparent); --w-btn: var(--tint); --w-btn-icon: #0B0B16; }
+html[data-look="tinted-light"] { --w-text: color-mix(in srgb, var(--tint) 55%, #0F172A); --w-text2: #475569; --w-track: color-mix(in srgb, var(--tint) 22%, transparent); --w-btn: color-mix(in srgb, var(--tint) 75%, #0F172A); --w-btn-icon: #FFFFFF; }
+html[data-look="clear-dark"]   { --w-text: #FFFFFF; --w-text2: rgba(255,255,255,.86); --w-track: rgba(255,255,255,.28); --w-btn: rgba(255,255,255,.92); --w-btn-icon: #0F0F23; }
+html[data-look="clear-light"]  { --w-text: #0F172A; --w-text2: #1E293B; --w-track: rgba(15,23,42,.18); --w-btn: rgba(15,23,42,.88); --w-btn-icon: #FFFFFF; }
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  -webkit-font-smoothing: antialiased;
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+button { font: inherit; color: inherit; }
+p { margin: 0; }
+
+.page {
+  max-width: 940px;
+  margin: 0 auto;
+  padding: 32px 24px 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.page-head h1 {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+.page-head p { color: var(--text2); margin-top: 6px; font-size: 15px; }
+
+/* =========================================================
+   «ОБОИ IPHONE»
+   ========================================================= */
+.wallpaper {
+  position: relative;
+  border-radius: 44px;
+  overflow: hidden;
+  padding: 18px 32px 36px;
+  isolation: isolate;
+  box-shadow: 0 30px 80px -30px rgba(0, 0, 0, 0.7), 0 0 0 1px var(--line);
+}
+.wp-layer {
+  position: absolute;
+  inset: -80px;
+  z-index: -1;
+  filter: blur(46px) saturate(140%);
+  opacity: 0;
+  transition: opacity 0.6s var(--spring);
+}
+.wp-layer.on { opacity: 1; }
+
+.status-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  height: 34px;
+  padding: 0 14px 0 18px;
+  margin-bottom: 18px;
+  color: #FFFFFF;
+  font-weight: 600;
+  font-size: 16px;
+  text-shadow: 0 1px 6px rgba(0,0,0,.25);
+}
+html[data-theme="light"] .status-bar { color: #0F172A; text-shadow: none; }
+.status-bar svg { display: block; fill: currentColor; }
+.status-icons { display: flex; gap: 6px; align-items: center; }
+
+.home {
+  display: grid;
+  grid-template-columns: 364px 364px;
+  justify-content: center;
+  gap: 28px;
+  align-items: start;
+}
+.col { display: flex; flex-direction: column; gap: 28px; }
+.row-small { display: flex; gap: 24px; align-items: flex-start; }
+
+/* =========================================================
+   ВИДЖЕТЫ: общий «стеклянный» вид
+   ========================================================= */
+.widget {
+  position: relative;
+  border-radius: 22px;
+  overflow: hidden;
+  isolation: isolate;
+  color: var(--w-text);
+  -webkit-backdrop-filter: blur(30px) saturate(180%);
+  backdrop-filter: blur(30px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 18px 40px -18px rgba(0, 0, 0, 0.55);
+}
+html[data-theme="light"] .widget { border-color: rgba(255,255,255,.55); box-shadow: 0 18px 40px -20px rgba(15,23,42,.35); }
+html[data-look^="clear"] .widget { border-color: rgba(255,255,255,.35); }
+html[data-look="clear-dark"] .widget .meta,
+html[data-look="clear-dark"] .widget .times { text-shadow: 0 1px 8px rgba(0,0,0,.35); }
+
+/* слои «стекла» под разные режимы — плавно меняются прозрачностью */
+.shade, .glow {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.6s var(--spring);
+}
+.shade.on { opacity: 1; }
+.glow { z-index: -1; }
+.glow.on { opacity: 1; }
+html[data-theme="light"] .glow.on { opacity: 0.55; }
+html[data-look^="tinted"] .glow.on,
+html[data-look^="clear"] .glow.on { opacity: 0; }
+
+/* появление по очереди */
+[data-enter] {
+  animation: enter 0.8s var(--spring) both;
+  animation-delay: calc(var(--i) * 80ms);
+}
+@keyframes enter {
+  from { opacity: 0; transform: translateY(28px) scale(0.98); }
+  to   { opacity: 1; transform: none; }
+}
+
+/* текст */
+.title {
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.artist {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--w-text2);
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.swap { transition: opacity 0.18s var(--spring); }
+.swap.fading { opacity: 0; }
+
+/* =========================================================
+   ОБЛОЖКА
+   ========================================================= */
+.cover {
+  position: relative;
+  overflow: hidden;
+  border-radius: 14px;
+  background: #222;
+  box-shadow: 0 10px 24px -10px rgba(0,0,0,.6);
+}
+.cover.round { border-radius: 50%; }
+.cover.full { border-radius: 0; box-shadow: none; width: 100%; height: 100%; }
+.art {
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+  transition: transform 0.35s var(--spring), opacity 0.35s var(--spring);
+}
+.art.from-right { transform: translateX(35%); opacity: 0; }
+.art.from-left  { transform: translateX(-35%); opacity: 0; }
+.art.to-left    { transform: translateX(-35%); opacity: 0; }
+.art.to-right   { transform: translateX(35%); opacity: 0; }
+.art svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.art-color, .art-mono, .art-tint, .art-shine {
+  position: absolute;
+  inset: 0;
+  transition: opacity 0.6s var(--spring);
+}
+.art-mono { opacity: 0; filter: grayscale(1) contrast(1.08) brightness(1.06); }
+.art-tint { opacity: 0; background: var(--tint); mix-blend-mode: color; }
+.art-shine {
+  background: linear-gradient(140deg, rgba(255,255,255,.28), rgba(255,255,255,0) 42%);
+  opacity: 0;
+}
+/* «Тонированные» иконки: обложка серая и окрашена в оттенок */
+html[data-look^="tinted"] .art-color { opacity: 0; }
+html[data-look^="tinted"] .art-mono  { opacity: 1; }
+html[data-look^="tinted"] .art-tint  { opacity: 0.92; }
+/* «Прозрачные» иконки: обложка обесцвечена, со стеклянным бликом */
+html[data-look^="clear"] .art-color { opacity: 0; }
+html[data-look^="clear"] .art-mono  { opacity: 0.88; }
+html[data-look^="clear"] .art-shine { opacity: 1; }
+html[data-look^="clear"] .cover:not(.full) { box-shadow: 0 0 0 1px rgba(255,255,255,.35), 0 10px 24px -12px rgba(0,0,0,.45); }
+
+/* «дыхание» обложки: внешний слой — пауза, внутренний — пульс */
+.cover-scale {
+  transition: transform 0.5s var(--spring);
+  transform: scale(1);
+}
+html:not(.playing) .cover-scale.shrink { transform: scale(0.94); }
+.cover-breathe {
+  animation: breathe calc(var(--beat) * 2) ease-in-out infinite alternate;
+  animation-play-state: paused;
+}
+html.playing .cover-breathe { animation-play-state: running; }
+@keyframes breathe {
+  from { transform: scale(1); }
+  to   { transform: scale(1.03); }
+}
+
+/* =========================================================
+   SMALL
+   ========================================================= */
+.w-small {
+  width: 170px;
+  height: 170px;
+  flex: none;
+}
+.w-small .cover-scale, .w-small .cover-breathe { position: absolute; inset: 0; }
+.s-strip {
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px 12px;
+  background: rgba(12, 12, 28, 0.7);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  backdrop-filter: blur(20px) saturate(160%);
+  border-top: 1px solid rgba(255,255,255,.12);
+  color: #FFFFFF;
+}
+html[data-look^="clear"] .s-strip { background: rgba(12, 12, 28, 0.55); }
+.s-text { flex: 1; min-width: 0; }
+.s-text .title { font-size: 15px; }
+.s-text .artist { color: rgba(255,255,255,.88); font-size: 12px; }
+
+.eq {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 22px;
+  flex: none;
+}
+.eq-bar {
+  width: 3.5px;
+  height: 100%;
+  transform-origin: bottom;
+  transition: transform 0.4s var(--spring);
+}
+html:not(.playing) .eq-bar { transform: scaleY(0.18); }
+.eq-bar i {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 2px;
+  background: #FFFFFF;
+  transform-origin: bottom;
+  animation: eq 0.9s ease-in-out infinite alternate;
+  animation-play-state: paused;
+}
+html.playing .eq-bar i { animation-play-state: running; }
+.eq-bar:nth-child(1) i { animation-duration: 0.82s; animation-delay: -0.2s; }
+.eq-bar:nth-child(2) i { animation-duration: 0.64s; animation-delay: -0.5s; }
+.eq-bar:nth-child(3) i { animation-duration: 0.95s; animation-delay: -0.1s; }
+.eq-bar:nth-child(4) i { animation-duration: 0.71s; animation-delay: -0.7s; }
+.eq-bar:nth-child(5) i { animation-duration: 0.88s; animation-delay: -0.35s; }
+@keyframes eq {
+  0%   { transform: scaleY(0.25); }
+  50%  { transform: scaleY(0.9); }
+  100% { transform: scaleY(0.45); }
+}
+
+/* =========================================================
+   MEDIUM
+   ========================================================= */
+.w-medium {
+  width: 364px;
+  aspect-ratio: 364 / 170;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px;
+}
+.m-cover { flex: none; width: 120px; height: 120px; }
+.m-cover .cover { width: 120px; height: 120px; }
+.m-body {
+  flex: 1;
+  min-width: 0;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+}
+.wave-line {
+  display: block;
+  width: 100%;
+  height: 30px;
+  margin-top: 4px;
+}
+.m-body .controls { margin-top: auto; justify-content: space-between; }
+
+/* =========================================================
+   LARGE
+   ========================================================= */
+.w-large {
+  width: 364px;
+  aspect-ratio: 364 / 382;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+}
+.l-top { display: flex; align-items: center; gap: 12px; }
+.l-top .cover { width: 48px; height: 48px; border-radius: 12px; flex: none; }
+.l-top .meta { flex: 1; min-width: 0; }
+.l-top .title { font-size: 17px; }
+.ring-area {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  margin: 4px 0;
+}
+.wave-ring { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.ring-cover {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: var(--cs, 120px);
+  height: var(--cs, 120px);
+  margin-left: calc(var(--cs, 120px) / -2);
+  margin-top: calc(var(--cs, 120px) / -2);
+}
+.ring-cover .cover { width: 100%; height: 100%; }
+.times {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--w-text2);
+  font-variant-numeric: tabular-nums;
+  margin-top: 2px;
+}
+.w-large .controls { justify-content: space-between; margin-top: 2px; }
+
+/* =========================================================
+   ПРОГРЕСС
+   ========================================================= */
+.progress {
+  position: relative;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  touch-action: none;
+  border-radius: 6px;
+  outline: none;
+}
+.progress:focus-visible { box-shadow: 0 0 0 2px var(--w-text); }
+.track {
+  position: relative;
+  width: 100%;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--w-track);
+  overflow: visible;
+}
+.fill {
+  position: absolute;
+  inset: 0;
+  border-radius: 2px;
+  overflow: hidden;
+  transform-origin: left center;
+  transform: scaleX(0);
+}
+.fill i {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 0.6s var(--spring);
+}
+.fill i.on { opacity: 1; }
+.fill i.mode { background: var(--w-text); }
+html[data-look^="tinted"] .fill i.mode,
+html[data-look^="clear"] .fill i.mode { opacity: 1; }
+.knob-rail {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.knob {
+  position: absolute;
+  left: -6px;
+  top: -4px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--w-text);
+  box-shadow: 0 1px 6px rgba(0,0,0,.35);
+  transform: scale(0);
+  transition: transform 0.3s var(--spring);
+}
+.progress:hover .knob, .progress.dragging .knob, .progress:focus-visible .knob { transform: scale(1); }
+
+/* =========================================================
+   КНОПКИ
+   ========================================================= */
+.controls { display: flex; align-items: center; }
+.btn {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  background: transparent;
+  color: var(--w-text);
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: transform 0.45s var(--bounce);
+  -webkit-tap-highlight-color: transparent;
+}
+.btn.pressed { transform: scale(0.9); transition-duration: 0.12s; }
+.btn:focus-visible { outline: 2px solid var(--w-text); outline-offset: -2px; }
+.btn svg { width: 22px; height: 22px; fill: currentColor; display: block; }
+.btn.small svg { width: 19px; height: 19px; }
+.btn.toggle { color: var(--w-text2); }
+.btn.toggle[aria-pressed="true"] { color: var(--w-text); }
+.btn.toggle[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  bottom: 6px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.btn-play .disc {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--w-btn);
+  color: var(--w-btn-icon);
+  display: grid;
+  place-items: center;
+  box-shadow: 0 6px 16px -6px rgba(0,0,0,.5);
+}
+.w-large .btn-play { width: 56px; height: 56px; }
+.w-large .btn-play .disc { width: 52px; height: 52px; }
+.btn-play .icons { position: relative; width: 22px; height: 22px; }
+.w-large .btn-play .icons { width: 26px; height: 26px; }
+.btn-play .icons svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transition: transform 0.4s var(--spring), opacity 0.3s var(--spring);
+}
+.i-play  { opacity: 1; transform: rotate(0) scale(1); }
+.i-pause { opacity: 0; transform: rotate(-90deg) scale(0.4); }
+html.playing .i-play  { opacity: 0; transform: rotate(90deg) scale(0.4); }
+html.playing .i-pause { opacity: 1; transform: rotate(0) scale(1); }
+.heart .on-fill { transform-box: fill-box; opacity: 0; transform: scale(0.4); transform-origin: center; transition: transform .35s var(--bounce), opacity .2s; }
+.heart[aria-pressed="true"] .on-fill { opacity: 1; transform: scale(1); }
+.heart[aria-pressed="true"] { color: #FB7185; }
+.heart[aria-pressed="true"]::after { display: none; }
+
+/* =========================================================
+   ИКОНКИ ПРИЛОЖЕНИЙ (показывают «чистый» режим)
+   ========================================================= */
+.apps {
+  display: grid;
+  grid-template-columns: repeat(2, 64px);
+  gap: 14px 22px;
+  padding-top: 4px;
+}
+.app { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.app-icon {
+  position: relative;
+  width: 62px;
+  height: 62px;
+  border-radius: 15px;
+  overflow: hidden;
+  isolation: isolate;
+  box-shadow: 0 8px 18px -10px rgba(0,0,0,.6);
+}
+.app-icon .lay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  transition: opacity 0.6s var(--spring);
+}
+.app-icon .lay svg { width: 32px; height: 32px; display: block; }
+.app-icon .lay.on { opacity: 1; }
+.app-icon .lay.color svg { fill: #FFFFFF; }
+.app-icon .lay.tinted { background: #101020; }
+.app-icon .lay.tinted svg { fill: var(--tint); }
+html[data-theme="light"] .app-icon .lay.tinted { background: #FFFFFF; }
+html[data-theme="light"] .app-icon .lay.tinted svg { fill: color-mix(in srgb, var(--tint) 75%, #0F172A); }
+.app-icon .lay.clear {
+  background: linear-gradient(140deg, rgba(255,255,255,.38), rgba(255,255,255,.08));
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(18px) saturate(160%);
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.45);
+  border-radius: 15px;
+}
+.app-icon .lay.clear svg { fill: rgba(255,255,255,.95); }
+html[data-theme="light"] .app-icon .lay.clear svg { fill: rgba(15,23,42,.85); }
+.app-name {
+  font-size: 12px;
+  font-weight: 500;
+  color: #FFFFFF;
+  text-shadow: 0 1px 4px rgba(0,0,0,.5);
+}
+html[data-theme="light"] .app-name { color: #0F172A; text-shadow: 0 1px 4px rgba(255,255,255,.6); }
+
+/* =========================================================
+   ПАНЕЛЬ НАСТРОЕК
+   ========================================================= */
+.panel {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  padding: 20px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 18px 24px;
+}
+.panel-group { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.panel-label {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text2);
+}
+.panel-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.pill {
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 22px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  transition: transform 0.45s var(--bounce), opacity .3s;
+}
+.pill.pressed { transform: scale(0.94); transition-duration: .12s; }
+.pill svg { width: 18px; height: 18px; fill: currentColor; }
+.pill:focus-visible, .seg button:focus-visible, .swatch:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.seg {
+  display: inline-flex;
+  align-self: flex-start;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  border: 1px solid var(--line);
+  border-radius: 25px;
+  padding: 3px;
+  max-width: 100%;
+}
+.seg button { border-radius: 22px; }
+@media (min-width: 760px) {
+  .panel-group.wide { grid-column: span 2; }
+}
+.seg button {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 19px;
+  background: transparent;
+  color: var(--text2);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform .45s var(--bounce);
+}
+.seg button[aria-checked="true"] { background: var(--text); color: var(--bg); }
+.swatch {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  background: transparent;
+  display: grid;
+  place-items: center;
+}
+.swatch span {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--c);
+  box-shadow: 0 0 0 1px var(--line);
+  transition: transform .45s var(--bounce);
+}
+.swatch[aria-checked="true"] span { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--text); transform: scale(1.06); }
+.swatch.custom span {
+  background: conic-gradient(#F87171, #FBBF24, #34D399, #22D3EE, #818CF8, #F472B6, #F87171);
+}
+.swatch input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+  width: 100%;
+  height: 100%;
+}
+.hint { font-size: 13px; color: var(--text2); line-height: 1.45; }
+
+/* =========================================================
+   УЗКИЙ ЭКРАН
+   ========================================================= */
+@media (max-width: 860px) {
+  .home { grid-template-columns: minmax(0, 364px); }
+  .col { display: contents; }
+  .home > .w-large { order: 3; }
+}
+@media (max-width: 480px) {
+  .page { padding: 20px 0 32px; gap: 18px; }
+  .page-head, .panel { margin: 0 16px; }
+  .wallpaper { border-radius: 36px; padding: 14px 16px 28px; }
+  .home { gap: 22px; }
+  .w-medium, .w-large { width: 100%; }
+  .row-small { gap: 16px; }
+  .apps { gap: 12px 14px; }
+  .panel { padding: 16px; }
+}
+@media (max-width: 360px) {
+  .w-medium { padding: 12px; gap: 10px; }
+  .m-cover, .m-cover .cover { width: 104px; height: 104px; }
+  .row-small { flex-wrap: wrap; justify-content: center; }
+}
+
+/* =========================================================
+   «УМЕНЬШЕНИЕ ДВИЖЕНИЯ» В СИСТЕМЕ
+   ========================================================= */
+@media (prefers-reduced-motion: reduce) {
+  [data-enter] { animation: none; }
+  .cover-breathe, .eq-bar i { animation: none !important; }
+  .eq-bar:nth-child(1) i { transform: scaleY(.45); }
+  .eq-bar:nth-child(2) i { transform: scaleY(.8); }
+  .eq-bar:nth-child(3) i { transform: scaleY(.6); }
+  .eq-bar:nth-child(4) i { transform: scaleY(.9); }
+  .eq-bar:nth-child(5) i { transform: scaleY(.5); }
+  .art, .btn, .pill { transition-duration: 0.01ms !important; }
+}
+</style>
+</head>
+<body>
+
+<main class="page">
+  <header class="page-head" data-enter style="--i:0">
+    <h1>Pulse</h1>
+    <p>Дизайн музыкального виджета для экрана «Домой» iPhone</p>
+  </header>
+
+  <!-- ОБОИ И ДОМАШНИЙ ЭКРАН -->
+  <section class="wallpaper" aria-label="Экран «Домой» с виджетами">
+    <div class="wp-layer"></div>
+    <div class="wp-layer"></div>
+
+    <div class="status-bar" aria-hidden="true">
+      <span>9:41</span>
+      <span class="status-icons">
+        <svg width="18" height="12" viewBox="0 0 18 12"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+        <svg width="16" height="12" viewBox="0 0 16 12"><path d="M8 2.2c2.3 0 4.4.9 6 2.4l1.2-1.3A10.3 10.3 0 0 0 8 .4C5.2.4 2.7 1.5.8 3.3L2 4.6a8.5 8.5 0 0 1 6-2.4Zm0 3.6c1.3 0 2.5.5 3.5 1.3l1.2-1.3A7 7 0 0 0 8 4a7 7 0 0 0-4.7 1.8l1.2 1.3c1-.8 2.2-1.3 3.5-1.3Zm0 3.5c.5 0 1 .2 1.3.5L8 11.2 6.7 9.8c.3-.3.8-.5 1.3-.5Z"/></svg>
+        <svg width="27" height="13" viewBox="0 0 27 13"><rect x="0.5" y="0.5" width="23" height="12" rx="3.5" fill="none" stroke="currentColor" opacity=".4"/><rect x="2" y="2" width="17" height="9" rx="2.2"/><path d="M25 4.5v4c.8-.3 1.4-1.1 1.4-2s-.6-1.7-1.4-2Z" opacity=".45"/></svg>
+      </span>
+    </div>
+
+    <div class="home">
+      <div class="col">
+        <!-- MEDIUM -->
+        <article class="widget w-medium" data-enter style="--i:1" aria-label="Средний виджет">
+          <div class="m-cover">
+            <div class="cover-scale shrink"><div class="cover-breathe"><div class="cover" data-cover></div></div></div>
+          </div>
+          <div class="m-body">
+            <div class="meta">
+              <p class="title swap" data-title>Midnight Drive</p>
+              <p class="artist swap" data-artist>Neon Coast</p>
+            </div>
+            <canvas class="wave-line" data-wave="line" aria-hidden="true"></canvas>
+            <div class="progress" role="slider" tabindex="0" aria-label="Позиция трека">
+              <div class="track"><div class="fill"><i></i><i></i><i class="mode"></i></div><div class="knob-rail"><span class="knob"></span></div></div>
+            </div>
+            <div class="controls">
+              <button class="btn small" data-action="prev" aria-label="Предыдущий трек"><svg viewBox="0 0 24 24"><use href="#ic-prev"/></svg></button>
+              <button class="btn btn-play" data-action="play" aria-label="Пауза"><span class="disc"><span class="icons"><svg class="i-play" viewBox="0 0 24 24"><use href="#ic-play"/></svg><svg class="i-pause" viewBox="0 0 24 24"><use href="#ic-pause"/></svg></span></span></button>
+              <button class="btn small" data-action="next" aria-label="Следующий трек"><svg viewBox="0 0 24 24"><use href="#ic-next"/></svg></button>
+            </div>
+          </div>
+        </article>
+
+        <div class="row-small">
+          <!-- SMALL -->
+          <article class="widget w-small" data-enter style="--i:2" aria-label="Маленький виджет">
+            <div class="cover-scale"><div class="cover-breathe"><div class="cover full" data-cover></div></div></div>
+            <div class="s-strip">
+              <div class="s-text">
+                <p class="title swap" data-title>Midnight Drive</p>
+                <p class="artist swap" data-artist>Neon Coast</p>
+              </div>
+              <div class="eq" aria-hidden="true">
+                <span class="eq-bar"><i></i></span><span class="eq-bar"><i></i></span><span class="eq-bar"><i></i></span><span class="eq-bar"><i></i></span><span class="eq-bar"><i></i></span>
+              </div>
+            </div>
+          </article>
+
+          <!-- ИКОНКИ ПРИЛОЖЕНИЙ -->
+          <div class="apps" data-enter style="--i:3" aria-hidden="true"></div>
+        </div>
+      </div>
+
+      <!-- LARGE -->
+      <article class="widget w-large" data-enter style="--i:4" aria-label="Большой виджет">
+        <div class="l-top">
+          <div class="cover" data-cover></div>
+          <div class="meta">
+            <p class="title swap" data-title>Midnight Drive</p>
+            <p class="artist swap" data-artist>Neon Coast</p>
+          </div>
+          <button class="btn toggle heart" data-action="like" aria-label="В избранное" aria-pressed="false">
+            <svg viewBox="0 0 24 24"><use href="#ic-heart"/><g class="on-fill"><use href="#ic-heart-fill"/></g></svg>
+          </button>
+        </div>
+        <div class="ring-area">
+          <canvas class="wave-ring" data-wave="ring" aria-hidden="true"></canvas>
+          <div class="ring-cover">
+            <div class="cover-scale shrink" style="width:100%;height:100%"><div class="cover-breathe" style="width:100%;height:100%"><div class="cover round" data-cover></div></div></div>
+          </div>
+        </div>
+        <div class="progress" role="slider" tabindex="0" aria-label="Позиция трека">
+          <div class="track"><div class="fill"><i></i><i></i><i class="mode"></i></div><div class="knob-rail"><span class="knob"></span></div></div>
+        </div>
+        <div class="times"><span data-time>1:24 / 3:47</span><span data-remain>−2:23</span></div>
+        <div class="controls">
+          <button class="btn small toggle" data-action="shuffle" aria-label="Перемешать" aria-pressed="false"><svg viewBox="0 0 24 24"><use href="#ic-shuffle"/></svg></button>
+          <button class="btn" data-action="prev" aria-label="Предыдущий трек"><svg viewBox="0 0 24 24"><use href="#ic-prev"/></svg></button>
+          <button class="btn btn-play" data-action="play" aria-label="Пауза"><span class="disc"><span class="icons"><svg class="i-play" viewBox="0 0 24 24"><use href="#ic-play"/></svg><svg class="i-pause" viewBox="0 0 24 24"><use href="#ic-pause"/></svg></span></span></button>
+          <button class="btn" data-action="next" aria-label="Следующий трек"><svg viewBox="0 0 24 24"><use href="#ic-next"/></svg></button>
+          <button class="btn small toggle" data-action="repeat" aria-label="Повтор" aria-pressed="false"><svg viewBox="0 0 24 24"><use href="#ic-repeat"/></svg></button>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <!-- ПАНЕЛЬ ПЕРЕКЛЮЧАТЕЛЕЙ -->
+  <section class="panel" data-enter style="--i:5" aria-label="Настройки макета">
+    <div class="panel-group">
+      <span class="panel-label">Плеер</span>
+      <div class="panel-row">
+        <button class="pill" data-action="play" id="pillPlay" aria-pressed="true"><svg viewBox="0 0 24 24"><use href="#ic-pause"/></svg><span>Играет</span></button>
+        <button class="pill" data-action="next"><svg viewBox="0 0 24 24"><use href="#ic-next"/></svg><span>Сменить трек</span></button>
+      </div>
+    </div>
+    <div class="panel-group">
+      <span class="panel-label">Тема</span>
+      <div class="seg" role="radiogroup" aria-label="Тема" data-group="theme">
+        <button role="radio" data-value="dark" aria-checked="true">Тёмная</button>
+        <button role="radio" data-value="light" aria-checked="false">Светлая</button>
+      </div>
+    </div>
+    <div class="panel-group wide">
+      <span class="panel-label">Иконки на экране «Домой»</span>
+      <div class="seg" role="radiogroup" aria-label="Стиль иконок" data-group="icons">
+        <button role="radio" data-value="color" aria-checked="true">Цветные</button>
+        <button role="radio" data-value="tinted" aria-checked="false">Тонированные</button>
+        <button role="radio" data-value="clear" aria-checked="false">Прозрачные</button>
+      </div>
+    </div>
+    <div class="panel-group">
+      <span class="panel-label">Оттенок (для тонированных)</span>
+      <div class="panel-row" role="radiogroup" aria-label="Оттенок" data-group="tint"></div>
+    </div>
+    <div class="panel-group">
+      <span class="panel-label">Обои</span>
+      <div class="panel-row" role="radiogroup" aria-label="Обои" data-group="wallpaper"></div>
+    </div>
+    <div class="panel-group">
+      <span class="panel-label">Подсказка</span>
+      <p class="hint">Потяни или кликни по полоске прогресса, чтобы перемотать. Цвета виджета берутся из обложки трека.</p>
+    </div>
+  </section>
+</main>
+
+<!-- ИКОНКИ (SVG, в стиле SF Symbols) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="ic-play" viewBox="0 0 24 24"><path d="M7.5 4.6c0-1.2 1.3-1.9 2.3-1.3l10.4 6.8c.9.6.9 1.9 0 2.5L9.8 19.4c-1 .7-2.3-.1-2.3-1.3V4.6Z"/></symbol>
+    <symbol id="ic-pause" viewBox="0 0 24 24"><rect x="5.5" y="4" width="4.6" height="16" rx="1.6"/><rect x="13.9" y="4" width="4.6" height="16" rx="1.6"/></symbol>
+    <symbol id="ic-next" viewBox="0 0 24 24"><path d="M3 7.2c0-1 1.1-1.6 1.9-1l6.6 4.8c.7.5.7 1.5 0 2l-6.6 4.8c-.8.6-1.9 0-1.9-1V7.2Zm9 0c0-1 1.1-1.6 1.9-1l6.6 4.8c.7.5.7 1.5 0 2l-6.6 4.8c-.8.6-1.9 0-1.9-1V7.2Z"/></symbol>
+    <symbol id="ic-prev" viewBox="0 0 24 24"><path d="M21 7.2c0-1-1.1-1.6-1.9-1L12.5 11c-.7.5-.7 1.5 0 2l6.6 4.8c.8.6 1.9 0 1.9-1V7.2Zm-9 0c0-1-1.1-1.6-1.9-1L3.5 11c-.7.5-.7 1.5 0 2l6.6 4.8c.8.6 1.9 0 1.9-1V7.2Z"/></symbol>
+    <symbol id="ic-shuffle" viewBox="0 0 24 24"><path d="M17.3 3.3a1 1 0 0 1 1.4 0l2.6 2.6a1 1 0 0 1 0 1.4l-2.6 2.6a1 1 0 1 1-1.4-1.4l.9-.9h-1.4c-1.2 0-2.3.6-3 1.6L8.7 16a5.6 5.6 0 0 1-4.6 2.4H3.5a1 1 0 1 1 0-2h.6c1.2 0 2.3-.6 3-1.6l5.1-6.8A5.6 5.6 0 0 1 16.8 5.6h1.4l-.9-.9a1 1 0 0 1 0-1.4ZM3.5 5.6h.6c1.8 0 3.5.8 4.6 2.3l.4.5-1.3 1.7-.7-1a3.6 3.6 0 0 0-3-1.5h-.6a1 1 0 1 1 0-2Zm9.6 10.8 1.3-1.7.7 1c.7 1 1.8 1.6 3 1.6h.1l-.9-.9a1 1 0 1 1 1.4-1.4l2.6 2.6a1 1 0 0 1 0 1.4l-2.6 2.6a1 1 0 1 1-1.4-1.4l.9-.9h-.1a5.6 5.6 0 0 1-4.6-2.3l-.4-.6Z"/></symbol>
+    <symbol id="ic-repeat" viewBox="0 0 24 24"><path d="M16.3 2.3a1 1 0 0 1 1.4 0l2.6 2.6a1 1 0 0 1 0 1.4l-2.6 2.6a1 1 0 1 1-1.4-1.4l.9-.9H7.5A2.5 2.5 0 0 0 5 9.1v1.6a1 1 0 1 1-2 0V9.1a4.5 4.5 0 0 1 4.5-4.5h9.7l-.9-.9a1 1 0 0 1 0-1.4ZM20 12.3a1 1 0 0 1 1 1v1.6a4.5 4.5 0 0 1-4.5 4.5H6.8l.9.9a1 1 0 1 1-1.4 1.4l-2.6-2.6a1 1 0 0 1 0-1.4l2.6-2.6a1 1 0 1 1 1.4 1.4l-.9.9h9.7a2.5 2.5 0 0 0 2.5-2.5v-1.6a1 1 0 0 1 1-1Z"/></symbol>
+    <symbol id="ic-heart" viewBox="0 0 24 24"><path d="M12 20.6c-.3 0-.6-.1-.8-.3C6.5 16.4 3 13.3 3 9.4 3 6.6 5.1 4.4 7.8 4.4c1.7 0 3.2.8 4.2 2.2 1-1.4 2.5-2.2 4.2-2.2C18.9 4.4 21 6.6 21 9.4c0 3.9-3.5 7-8.2 10.9-.2.2-.5.3-.8.3Zm-4.2-14.2C6.2 6.4 5 7.7 5 9.4c0 2.8 2.7 5.4 7 9 4.3-3.6 7-6.2 7-9 0-1.7-1.2-3-2.8-3-1.3 0-2.4.8-3.1 2.2a1.2 1.2 0 0 1-2.2 0c-.7-1.4-1.8-2.2-3.1-2.2Z"/></symbol>
+    <symbol id="ic-heart-fill" viewBox="0 0 24 24"><path d="M12 20.6c-.3 0-.6-.1-.8-.3C6.5 16.4 3 13.3 3 9.4 3 6.6 5.1 4.4 7.8 4.4c1.7 0 3.2.8 4.2 2.2 1-1.4 2.5-2.2 4.2-2.2C18.9 4.4 21 6.6 21 9.4c0 3.9-3.5 7-8.2 10.9-.2.2-.5.3-.8.3Z"/></symbol>
+  </defs>
+</svg>
+
+<script>
+(() => {
+  'use strict';
+
+  /* =========================================================
+     ТРЕКИ (можно менять: название, исполнитель, цвета, темп)
+     from/to — градиент обложки, accent — акцентный цвет,
+     bpm — темп (влияет на «удары» волны и дыхание обложки),
+     duration — длина трека в секундах
+     ========================================================= */
+  const TRACKS = [
+    { title: 'Midnight Drive', artist: 'Neon Coast',  from: '#6D28D9', to: '#EC4899', accent: '#F472B6', bpm: 104, duration: 227, art: 'drive' },
+    { title: 'Ocean Eyes',     artist: 'Blue Hour',   from: '#06B6D4', to: '#3B82F6', accent: '#38BDF8', bpm: 84,  duration: 201, art: 'ocean' },
+    { title: 'Golden Hour',    artist: 'Sunset Club', from: '#F97316', to: '#FACC15', accent: '#FB923C', bpm: 96,  duration: 214, art: 'sun'   },
+  ];
+  const START_AT = 84; // с какой секунды начинается первый трек (1:24)
+
+  /* Оттенки для «тонированных» иконок */
+  const TINTS = ['#A78BFA', '#F472B6', '#34D399', '#60A5FA', '#FBBF24', '#F87171'];
+
+  /* Обои: [тёмная версия, светлая версия] */
+  const WALLPAPERS = [
+    { name: 'Аврора',
+      dark:  'radial-gradient(40% 45% at 18% 22%, #7C3AED 0%, transparent 70%), radial-gradient(45% 40% at 85% 28%, #DB2777 0%, transparent 70%), radial-gradient(55% 45% at 45% 92%, #0EA5E9 0%, transparent 72%), #0B0B1F',
+      light: 'radial-gradient(40% 45% at 18% 22%, #C4B5FD 0%, transparent 70%), radial-gradient(45% 40% at 85% 28%, #F9A8D4 0%, transparent 70%), radial-gradient(55% 45% at 45% 92%, #7DD3FC 0%, transparent 72%), #EEF0FB' },
+    { name: 'Океан',
+      dark:  'radial-gradient(45% 45% at 20% 25%, #0891B2 0%, transparent 70%), radial-gradient(45% 45% at 80% 35%, #1D4ED8 0%, transparent 70%), radial-gradient(55% 45% at 50% 95%, #14B8A6 0%, transparent 72%), #06121F',
+      light: 'radial-gradient(45% 45% at 20% 25%, #A5F3FC 0%, transparent 70%), radial-gradient(45% 45% at 80% 35%, #BFDBFE 0%, transparent 70%), radial-gradient(55% 45% at 50% 95%, #99F6E4 0%, transparent 72%), #EEF6FB' },
+    { name: 'Закат',
+      dark:  'radial-gradient(45% 45% at 20% 25%, #EA580C 0%, transparent 70%), radial-gradient(45% 45% at 82% 30%, #DB2777 0%, transparent 70%), radial-gradient(55% 45% at 50% 95%, #CA8A04 0%, transparent 72%), #1A0B0B',
+      light: 'radial-gradient(45% 45% at 20% 25%, #FED7AA 0%, transparent 70%), radial-gradient(45% 45% at 82% 30%, #FBCFE8 0%, transparent 70%), radial-gradient(55% 45% at 50% 95%, #FEF08A 0%, transparent 72%), #FBF3EE' },
+    { name: 'Графит',
+      dark:  'radial-gradient(45% 45% at 20% 25%, #334155 0%, transparent 70%), radial-gradient(45% 45% at 82% 30%, #475569 0%, transparent 70%), radial-gradient(55% 45% at 50% 95%, #1E293B 0%, transparent 72%), #0A0C12',
+      light: 'radial-gradient(45% 45% at 20% 25%, #E2E8F0 0%, transparent 70%), radial-gradient(45% 45% at 82% 30%, #CBD5E1 0%, transparent 70%), radial-gradient(55% 45% at 50% 95%, #F1F5F9 0%, transparent 72%), #F4F5F8' },
+  ];
+
+  /* Иконки приложений на «домашнем экране» */
+  const APPS = [
+    { name: 'Музыка',   bg: 'linear-gradient(160deg,#FB7185,#E11D48)', icon: '<path d="M19 3.4v11.4a3.2 3.2 0 1 1-2-3V8.2l-8 1.7v7a3.2 3.2 0 1 1-2-3V6.3c0-.6.4-1.1 1-1.2l9.8-2.1c.6-.1 1.2.3 1.2 1Z"/>' },
+    { name: 'Фото',     bg: 'linear-gradient(160deg,#FDE68A,#F59E0B)', icon: '<circle cx="12" cy="12" r="3.2"/><path d="M12 2.5a3 3 0 0 1 3 3v2.1a4.6 4.6 0 0 0-6 0V5.5a3 3 0 0 1 3-3Zm0 19a3 3 0 0 1-3-3v-2.1a4.6 4.6 0 0 0 6 0v2.1a3 3 0 0 1-3 3ZM2.5 12a3 3 0 0 1 3-3h2.1a4.6 4.6 0 0 0 0 6H5.5a3 3 0 0 1-3-3Zm19 0a3 3 0 0 1-3 3h-2.1a4.6 4.6 0 0 0 0-6h2.1a3 3 0 0 1 3 3Z"/>' },
+    { name: 'Сообщения', bg: 'linear-gradient(160deg,#4ADE80,#16A34A)', icon: '<path d="M12 3.5c5 0 9 3.4 9 7.6s-4 7.6-9 7.6c-1 0-2-.1-2.9-.4L5.4 20c-.6.3-1.3-.3-1.1-1l.8-2.6A7.2 7.2 0 0 1 3 11.1C3 6.9 7 3.5 12 3.5Z"/>' },
+    { name: 'Настройки', bg: 'linear-gradient(160deg,#94A3B8,#475569)', icon: '<path d="M13.3 2.5l.5 2.3c.6.2 1.1.5 1.6.9l2.2-.8 1.3 2.3-1.7 1.6c.1.6.1 1.2 0 1.8l1.7 1.6-1.3 2.3-2.2-.8c-.5.4-1 .7-1.6.9l-.5 2.3h-2.6l-.5-2.3c-.6-.2-1.1-.5-1.6-.9l-2.2.8-1.3-2.3L6.8 12a5 5 0 0 1 0-1.8L5.1 8.6l1.3-2.3 2.2.8c.5-.4 1-.7 1.6-.9l.5-2.3h2.6ZM12 8.4a2.7 2.7 0 1 0 0 5.4 2.7 2.7 0 0 0 0-5.4Z" transform="translate(0 1)"/>' },
+  ];
+
+  /* =========================================================
+     СОСТОЯНИЕ
+     ========================================================= */
+  const root = document.documentElement;
+  const reduceQuery = matchMedia('(prefers-reduced-motion: reduce)');
+  let reduceMotion = reduceQuery.matches;
+  reduceQuery.addEventListener?.('change', (e) => { reduceMotion = e.matches; });
+
+  const state = {
+    index: 0,
+    playing: true,
+    elapsed: START_AT,
+    theme: 'dark',
+    icons: 'color',
+    tint: TINTS[0],
+    wallpaper: 0,
+    liked: false,
+    shuffle: false,
+    repeat: false,
+  };
+  const track = () => TRACKS[state.index];
+
+  /* =========================================================
+     ЦВЕТА
+     ========================================================= */
+  const hexToRgb = (hex) => {
+    const h = hex.replace('#', '');
+    const n = parseInt(h.length === 3 ? h.split('').map((c) => c + c).join('') : h, 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  };
+  const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+  const rgba = (c, a = 1) => `rgba(${c[0] | 0}, ${c[1] | 0}, ${c[2] | 0}, ${a})`;
+  const easeOut = (t) => 1 - Math.pow(1 - t, 3);
+
+  /* Цвета волны для текущего стиля иконок */
+  function targetWaveColors() {
+    if (state.icons === 'tinted') {
+      const t = hexToRgb(state.tint);
+      const lightUI = state.theme === 'light';
+      return { a: lightUI ? mix(t, [15, 23, 42], 0.25) : mix(t, [255, 255, 255], 0.35), b: t, glow: t };
+    }
+    if (state.icons === 'clear') {
+      const c = state.theme === 'light' ? [15, 23, 42] : [255, 255, 255];
+      return { a: c, b: c, glow: state.theme === 'light' ? [255, 255, 255] : [255, 255, 255] };
+    }
+    return { a: hexToRgb(track().from), b: hexToRgb(track().to), glow: hexToRgb(track().accent) };
+  }
+  const colorAnim = { from: targetWaveColors(), to: targetWaveColors(), start: 0, dur: 600 };
+  let waveColors = colorAnim.to;
+  function retargetColors() {
+    colorAnim.from = waveColors;
+    colorAnim.to = targetWaveColors();
+    colorAnim.start = performance.now();
+    if (reduceMotion) colorAnim.start -= colorAnim.dur;
+  }
+  function currentColors(now) {
+    const t = Math.min(1, (now - colorAnim.start) / colorAnim.dur);
+    const k = easeOut(t);
+    const f = colorAnim.from, to = colorAnim.to;
+    waveColors = { a: mix(f.a, to.a, k), b: mix(f.b, to.b, k), glow: mix(f.glow, to.glow, k) };
+    return waveColors;
+  }
+
+  /* Плавная смена фона: два слоя, меняются прозрачностью */
+  function crossfade(layers, css, key) {
+    const holder = layers[0].parentElement;
+    const prop = key || 'fadeActive';
+    const active = holder.dataset[prop] === '1' ? 1 : 0;
+    const next = 1 - active;
+    layers[next].style.background = css;
+    layers[next].classList.add('on');
+    layers[active].classList.remove('on');
+    holder.dataset[prop] = String(next);
+  }
+
+  /* =========================================================
+     ОБЛОЖКИ (рисуются SVG-градиентами)
+     ========================================================= */
+  let uid = 0;
+  function artSVG(t) {
+    const id = `a${++uid}`;
+    const bg = `<defs><linearGradient id="${id}g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${t.from}"/><stop offset="1" stop-color="${t.to}"/></linearGradient>`;
+    let body = '';
+    if (t.art === 'drive') {
+      let grid = '';
+      for (let i = -5; i <= 5; i++) grid += `<line x1="100" y1="138" x2="${100 + i * 34}" y2="200" stroke="#F9A8D4" stroke-opacity=".55" stroke-width="1"/>`;
+      [146, 156, 170, 188].forEach((y) => { grid += `<line x1="0" y1="${y}" x2="200" y2="${y}" stroke="#F9A8D4" stroke-opacity=".45" stroke-width="1"/>`; });
+      body = `${bg}<linearGradient id="${id}s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FDE68A"/><stop offset="1" stop-color="#F472B6"/></linearGradient></defs>
+        <rect width="200" height="200" fill="url(#${id}g)"/>
+        <circle cx="100" cy="96" r="50" fill="url(#${id}s)"/>
+        <g fill="${t.from}"><rect x="40" y="102" width="120" height="3"/><rect x="40" y="112" width="120" height="4"/><rect x="40" y="123" width="120" height="5"/></g>
+        <path d="M0 138 L34 108 L58 124 L84 96 L112 126 L138 104 L166 122 L200 100 L200 140 L0 140Z" fill="#2E1065" opacity=".9"/>
+        <rect y="138" width="200" height="62" fill="#14062E"/>${grid}`;
+    } else if (t.art === 'ocean') {
+      body = `${bg}<radialGradient id="${id}m"><stop offset="0" stop-color="#FFFFFF" stop-opacity=".55"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></radialGradient></defs>
+        <rect width="200" height="200" fill="url(#${id}g)"/>
+        <circle cx="146" cy="56" r="44" fill="url(#${id}m)"/>
+        <circle cx="146" cy="56" r="17" fill="#F0F9FF"/>
+        <path d="M0 112 C30 98 55 124 90 110 S150 96 200 110 V200 H0Z" fill="#FFFFFF" opacity=".16"/>
+        <path d="M0 132 C35 118 62 146 100 130 S160 116 200 130 V200 H0Z" fill="#FFFFFF" opacity=".2"/>
+        <path d="M0 154 C40 140 70 166 108 152 S168 140 200 152 V200 H0Z" fill="#0C4A6E" opacity=".45"/>
+        <path d="M0 176 C45 164 78 188 116 174 S172 164 200 174 V200 H0Z" fill="#082F49" opacity=".6"/>
+        <g fill="#FFFFFF"><circle cx="40" cy="40" r="1.4"/><circle cx="72" cy="26" r="1"/><circle cx="96" cy="60" r="1.2"/><circle cx="22" cy="74" r=".9"/></g>`;
+    } else {
+      let rays = '';
+      for (let i = 0; i < 14; i++) rays += `<rect x="99" y="20" width="2" height="34" rx="1" fill="#FFFBEB" opacity=".35" transform="rotate(${-90 + i * 13} 100 118)"/>`;
+      body = `${bg}<radialGradient id="${id}r"><stop offset="0" stop-color="#FFFBEB"/><stop offset=".45" stop-color="#FDE047"/><stop offset="1" stop-color="#FDE047" stop-opacity="0"/></radialGradient></defs>
+        <rect width="200" height="200" fill="url(#${id}g)"/>${rays}
+        <circle cx="100" cy="118" r="62" fill="url(#${id}r)"/>
+        <circle cx="100" cy="118" r="30" fill="#FFF7D6"/>
+        <rect y="140" width="200" height="60" fill="#9A3412" opacity=".55"/>
+        <g fill="#FFF7ED" opacity=".5"><rect x="56" y="150" width="88" height="3" rx="1.5"/><rect x="72" y="160" width="56" height="3" rx="1.5"/><rect x="86" y="170" width="28" height="3" rx="1.5"/></g>
+        <path d="M44 62 l6 4 6-4 M150 48 l5 3 5-3" stroke="#7C2D12" stroke-width="1.6" fill="none" stroke-linecap="round" opacity=".55"/>`;
+    }
+    return `<svg viewBox="0 0 200 200" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${body}</svg>`;
+  }
+
+  function setCover(el, t, dir) {
+    const art = document.createElement('div');
+    art.className = 'art';
+    art.innerHTML = `<div class="art-color">${artSVG(t)}</div><div class="art-mono">${artSVG(t)}</div><div class="art-tint"></div><div class="art-shine"></div>`;
+    const old = el.querySelector('.art:not(.leaving)');
+    if (!old || !dir || reduceMotion) {
+      if (old) old.remove();
+      el.appendChild(art);
+      return;
+    }
+    art.classList.add(dir > 0 ? 'from-right' : 'from-left');
+    el.appendChild(art);
+    art.getBoundingClientRect(); // применить начальное положение
+    art.classList.remove('from-right', 'from-left');
+    old.classList.add('leaving', dir > 0 ? 'to-left' : 'to-right');
+    setTimeout(() => old.remove(), 380);
+  }
+
+  /* =========================================================
+     ЗВУКОВАЯ ВОЛНА (canvas)
+     ========================================================= */
+  function seeded(seed) {
+    return () => {
+      seed |= 0; seed = (seed + 0x6D2B79F5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  const shapeCache = new Map();
+  /* «Форма песни»: тише в начале и в конце, разные фразы */
+  function songShape(trackIndex, n) {
+    const key = `${trackIndex}:${n}`;
+    if (shapeCache.has(key)) return shapeCache.get(key);
+    const rnd = seeded(trackIndex * 977 + n * 31 + 7);
+    const p1 = rnd() * 6.28, p2 = rnd() * 6.28, f1 = 1.5 + rnd() * 2, f2 = 4 + rnd() * 4;
+    const raw = [];
+    for (let i = 0; i < n; i++) {
+      const x = i / (n - 1);
+      const env = 0.5 + 0.5 * Math.sin(x * Math.PI);
+      raw.push(Math.max(0.12, env * (0.62 + 0.22 * Math.sin(x * f1 * 6.28 + p1) + 0.12 * Math.sin(x * f2 * 6.28 + p2) + (rnd() - 0.5) * 0.3)));
+    }
+    const smooth = raw.map((v, i) => (raw[Math.max(0, i - 1)] + v * 2 + raw[Math.min(n - 1, i + 1)]) / 4);
+    const max = Math.max(...smooth);
+    const shape = smooth.map((v) => 0.25 + 0.75 * (v / max));
+    shapeCache.set(key, shape);
+    return shape;
+  }
+
+  const motion = { t: 0, level: 1, beat: 0, beatClock: 0, beats: 0 };
+
+  class Wave {
+    constructor(canvas) {
+      this.canvas = canvas;
+      this.ctx = canvas.getContext('2d');
+      this.type = canvas.dataset.wave;
+      this.n = this.type === 'ring' ? 48 : 40;
+      this.noise = new Float32Array(this.n);
+      this.heights = new Float32Array(this.n);
+      this.resize();
+      new ResizeObserver(() => this.resize()).observe(canvas);
+    }
+    resize() {
+      const r = this.canvas.getBoundingClientRect();
+      this.dpr = Math.min(window.devicePixelRatio || 1, 3);
+      this.w = r.width;
+      this.h = r.height;
+      this.canvas.width = Math.max(1, Math.round(r.width * this.dpr));
+      this.canvas.height = Math.max(1, Math.round(r.height * this.dpr));
+      if (this.type === 'ring') {
+        const size = Math.round(Math.min(r.width, r.height) * 0.5);
+        this.coverR = size / 2;
+        this.canvas.parentElement.style.setProperty('--cs', `${size}px`);
+      }
+    }
+    update(dt) {
+      const shape = songShape(state.index, this.n);
+      const { t, level, beat } = motion;
+      const k = 1 - Math.exp(-dt / 0.08);
+      for (let i = 0; i < this.n; i++) {
+        let v;
+        if (reduceMotion) {
+          v = shape[i] * 0.85;
+        } else {
+          this.noise[i] += ((Math.random() - 0.5) - this.noise[i]) * k;
+          const x = i / this.n;
+          v = shape[i] * (0.6
+            + 0.22 * Math.sin(t * 2.3 + i * 0.45)
+            + 0.14 * Math.sin(t * 3.9 - i * 0.82 + shape[i] * 3)
+            + 0.1 * Math.sin(t * 0.8 + x * 6.3));
+          v += this.noise[i] * 0.22;
+          v *= 1 + beat * 0.5 * (0.6 + 0.4 * shape[i]);
+        }
+        this.heights[i] = Math.min(1, Math.max(0.04, v)) * level;
+      }
+    }
+    draw(progress, colors) {
+      const { ctx, w, h, dpr, n } = this;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      ctx.lineCap = 'round';
+      const played = progress * n;
+      const unplayedAlpha = state.theme === 'light' && state.icons !== 'clear' ? 0.3 : 0.32;
+
+      if (this.type === 'line') {
+        const slot = w / n;
+        const barW = Math.max(2, slot * 0.52);
+        const mid = h / 2;
+        const maxH = mid - barW / 2 - 1;
+        const grad = ctx.createLinearGradient(0, 0, w, 0);
+        grad.addColorStop(0, rgba(colors.a));
+        grad.addColorStop(1, rgba(colors.b));
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = barW;
+        for (let pass = 0; pass < 2; pass++) {
+          const isPlayed = pass === 1;
+          ctx.globalAlpha = isPlayed ? 1 : unplayedAlpha;
+          ctx.shadowBlur = isPlayed ? 8 : 0;
+          ctx.shadowColor = rgba(colors.glow, 0.7);
+          ctx.beginPath();
+          for (let i = 0; i < n; i++) {
+            if ((i < played) !== isPlayed) continue;
+            const x = slot * (i + 0.5);
+            const hh = Math.max(0.5, this.heights[i] * maxH);
+            ctx.moveTo(x, mid - hh);
+            ctx.lineTo(x, mid + hh);
+          }
+          ctx.stroke();
+        }
+      } else {
+        const cx = w / 2, cy = h / 2;
+        const radius = Math.min(w, h) / 2;
+        const inner = this.coverR + 7;
+        const avail = Math.max(6, radius - inner - 3);
+        const base = inner + avail / 2;
+        const barW = Math.max(2, (2 * Math.PI * base / n) * 0.5);
+        const grad = ctx.createLinearGradient(cx - radius, cy - radius, cx + radius, cy + radius);
+        grad.addColorStop(0, rgba(colors.a));
+        grad.addColorStop(1, rgba(colors.b));
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = barW;
+        for (let pass = 0; pass < 2; pass++) {
+          const isPlayed = pass === 1;
+          ctx.globalAlpha = isPlayed ? 1 : unplayedAlpha;
+          ctx.shadowBlur = isPlayed ? 10 : 0;
+          ctx.shadowColor = rgba(colors.glow, 0.7);
+          ctx.beginPath();
+          for (let i = 0; i < n; i++) {
+            if ((i < played) !== isPlayed) continue;
+            const angle = -Math.PI / 2 + (i / n) * Math.PI * 2;
+            const len = Math.max(0.5, this.heights[i] * (avail - barW) / 2);
+            const c = Math.cos(angle), s = Math.sin(angle);
+            ctx.moveTo(cx + c * (base - len), cy + s * (base - len));
+            ctx.lineTo(cx + c * (base + len), cy + s * (base + len));
+          }
+          ctx.stroke();
+        }
+      }
+      ctx.globalAlpha = 1;
+      ctx.shadowBlur = 0;
+    }
+  }
+
+  /* =========================================================
+     ЭЛЕМЕНТЫ
+     ========================================================= */
+  const $$ = (s, el = document) => Array.from(el.querySelectorAll(s));
+  const covers = $$('[data-cover]');
+  const titles = $$('[data-title]');
+  const artists = $$('[data-artist]');
+  const progressEls = $$('.progress');
+  const fills = progressEls.map((p) => p.querySelector('.fill'));
+  const knobRails = progressEls.map((p) => p.querySelector('.knob-rail'));
+  const timeEl = document.querySelector('[data-time]');
+  const remainEl = document.querySelector('[data-remain]');
+  const waves = $$('canvas[data-wave]').map((c) => new Wave(c));
+  const wpLayers = $$('.wp-layer');
+  const widgets = $$('.widget');
+  const pillPlay = document.getElementById('pillPlay');
+
+  /* слои «стекла» и цветного свечения в каждом виджете */
+  const LOOKS = [
+    ['color-dark', 'rgba(18, 18, 36, 0.78)'],
+    ['color-light tinted-light', 'rgba(255, 255, 255, 0.74)'],
+    ['tinted-dark', 'rgba(7, 7, 16, 0.84)'],
+    ['clear-dark', 'linear-gradient(150deg, rgba(255,255,255,.16), rgba(255,255,255,.04) 45%, rgba(10,10,25,.22))'],
+    ['clear-light', 'linear-gradient(150deg, rgba(255,255,255,.5), rgba(255,255,255,.2) 50%, rgba(255,255,255,.28))'],
+  ];
+  const glowLayers = [];
+  widgets.forEach((w) => {
+    if (w.classList.contains('w-small')) return;
+    // порядок слоёв: стекло → цветное свечение → содержимое
+    const g1 = document.createElement('div');
+    const g2 = document.createElement('div');
+    g1.className = g2.className = 'glow';
+    w.prepend(g2);
+    w.prepend(g1);
+    glowLayers.push([g1, g2]);
+    LOOKS.slice().reverse().forEach(([look, bg]) => {
+      const s = document.createElement('div');
+      s.className = 'shade';
+      s.dataset.look = look;
+      s.style.background = bg;
+      w.prepend(s);
+    });
+  });
+
+  /* иконки приложений: три слоя — цветной, тонированный, прозрачный */
+  const appsBox = document.querySelector('.apps');
+  APPS.forEach((a) => {
+    const svg = `<svg viewBox="0 0 24 24">${a.icon}</svg>`;
+    appsBox.insertAdjacentHTML('beforeend', `
+      <div class="app">
+        <div class="app-icon">
+          <div class="lay color on" style="background:${a.bg}">${svg}</div>
+          <div class="lay tinted">${svg}</div>
+          <div class="lay clear">${svg}</div>
+        </div>
+        <span class="app-name">${a.name}</span>
+      </div>`);
+  });
+
+  /* =========================================================
+     ПРИМЕНЕНИЕ СОСТОЯНИЯ
+     ========================================================= */
+  const fmt = (s) => {
+    s = Math.max(0, Math.floor(s));
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  };
+
+  function applyTrackColors() {
+    const t = track();
+    const a = hexToRgb(t.accent), to = hexToRgb(t.to);
+    const glow = `radial-gradient(120% 95% at 0% 0%, ${rgba(a, 0.42)}, transparent 62%), radial-gradient(90% 80% at 100% 100%, ${rgba(to, 0.24)}, transparent 70%)`;
+    glowLayers.forEach((pair) => crossfade(pair, glow));
+    fills.forEach((f) => crossfade([f.children[0], f.children[1]], `linear-gradient(90deg, ${t.from}, ${t.to})`));
+    root.style.setProperty('--beat', `${(60 / t.bpm).toFixed(3)}s`);
+  }
+
+  function applyLook() {
+    const look = `${state.icons}-${state.theme}`;
+    root.dataset.look = look;
+    root.dataset.theme = state.theme;
+    root.style.setProperty('--tint', state.tint);
+    $$('.shade').forEach((s) => s.classList.toggle('on', s.dataset.look.split(' ').includes(look)));
+    $$('.app-icon .lay').forEach((l) => l.classList.toggle('on', l.classList.contains(state.icons)));
+    crossfade(wpLayers, WALLPAPERS[state.wallpaper][state.theme]);
+    retargetColors();
+  }
+
+  function swapText(list, value) {
+    list.forEach((el) => {
+      if (reduceMotion) { el.textContent = value; return; }
+      el.classList.add('fading');
+      setTimeout(() => { el.textContent = value; el.classList.remove('fading'); }, 180);
+    });
+  }
+
+  function showTrack(dir) {
+    const t = track();
+    covers.forEach((c) => setCover(c, t, dir));
+    if (dir) {
+      swapText(titles, t.title);
+      swapText(artists, t.artist);
+    } else {
+      titles.forEach((el) => { el.textContent = t.title; });
+      artists.forEach((el) => { el.textContent = t.artist; });
+    }
+    applyTrackColors();
+    retargetColors();
+    lastSecond = -1;
+  }
+
+  function setPlaying(on) {
+    state.playing = on;
+    root.classList.toggle('playing', on);
+    $$('[data-action="play"].btn').forEach((b) => b.setAttribute('aria-label', on ? 'Пауза' : 'Воспроизвести'));
+    pillPlay.setAttribute('aria-pressed', String(on));
+    pillPlay.querySelector('use').setAttribute('href', on ? '#ic-pause' : '#ic-play');
+    pillPlay.querySelector('span').textContent = on ? 'Играет' : 'Пауза';
+  }
+
+  function go(dir) {
+    if (dir < 0 && state.elapsed > 3) {
+      state.elapsed = 0;
+      return;
+    }
+    if (state.shuffle && dir > 0 && TRACKS.length > 2) {
+      let next;
+      do { next = Math.floor(Math.random() * TRACKS.length); } while (next === state.index);
+      state.index = next;
+    } else {
+      state.index = (state.index + dir + TRACKS.length) % TRACKS.length;
+    }
+    state.elapsed = 0;
+    showTrack(dir);
+  }
+
+  /* =========================================================
+     ПРОГРЕСС И ПЕРЕМОТКА
+     ========================================================= */
+  let lastSecond = -1;
+  function renderProgress() {
+    const t = track();
+    const p = Math.min(1, state.elapsed / t.duration);
+    fills.forEach((f) => { f.style.transform = `scaleX(${p})`; });
+    knobRails.forEach((k) => { k.style.transform = `translateX(${p * 100}%)`; });
+    const sec = Math.floor(state.elapsed);
+    if (sec !== lastSecond) {
+      lastSecond = sec;
+      timeEl.textContent = `${fmt(state.elapsed)} / ${fmt(t.duration)}`;
+      remainEl.textContent = `−${fmt(t.duration - state.elapsed)}`;
+      progressEls.forEach((el) => {
+        el.setAttribute('aria-valuemin', '0');
+        el.setAttribute('aria-valuemax', String(t.duration));
+        el.setAttribute('aria-valuenow', String(sec));
+        el.setAttribute('aria-valuetext', `${fmt(state.elapsed)} из ${fmt(t.duration)}`);
+      });
+    }
+    return p;
+  }
+
+  progressEls.forEach((el) => {
+    const bar = el.querySelector('.track');
+    const seek = (e) => {
+      const r = bar.getBoundingClientRect();
+      const p = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+      state.elapsed = p * track().duration;
+    };
+    el.addEventListener('pointerdown', (e) => {
+      el.setPointerCapture(e.pointerId);
+      el.classList.add('dragging');
+      seek(e);
+    });
+    el.addEventListener('pointermove', (e) => { if (el.hasPointerCapture(e.pointerId)) seek(e); });
+    const end = (e) => {
+      if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
+      el.classList.remove('dragging');
+    };
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
+    el.addEventListener('keydown', (e) => {
+      const d = track().duration;
+      const steps = { ArrowRight: 5, ArrowUp: 5, ArrowLeft: -5, ArrowDown: -5 };
+      if (e.key in steps) state.elapsed = Math.min(d - 0.5, Math.max(0, state.elapsed + steps[e.key]));
+      else if (e.key === 'Home') state.elapsed = 0;
+      else if (e.key === 'End') state.elapsed = d - 1;
+      else return;
+      e.preventDefault();
+    });
+  });
+
+  /* =========================================================
+     КНОПКИ
+     ========================================================= */
+  document.addEventListener('pointerdown', (e) => {
+    const b = e.target.closest('.btn, .pill, .seg button');
+    if (!b) return;
+    b.classList.add('pressed');
+    const release = () => { b.classList.remove('pressed'); window.removeEventListener('pointerup', release); window.removeEventListener('pointercancel', release); };
+    window.addEventListener('pointerup', release);
+    window.addEventListener('pointercancel', release);
+  });
+
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-action]');
+    if (!b) return;
+    const action = b.dataset.action;
+    if (action === 'play') setPlaying(!state.playing);
+    if (action === 'next') go(1);
+    if (action === 'prev') go(-1);
+    if (action === 'like' || action === 'shuffle' || action === 'repeat') {
+      const key = action === 'like' ? 'liked' : action;
+      state[key] = !state[key];
+      b.setAttribute('aria-pressed', String(state[key]));
+    }
+  });
+
+  /* сегменты: тема и стиль иконок */
+  $$('.seg[data-group]').forEach((seg) => {
+    seg.addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-value]');
+      if (!b) return;
+      seg.querySelectorAll('button').forEach((x) => x.setAttribute('aria-checked', String(x === b)));
+      state[seg.dataset.group] = b.dataset.value;
+      applyLook();
+    });
+  });
+
+  /* оттенки */
+  const tintBox = document.querySelector('[data-group="tint"]');
+  function markTint() {
+    tintBox.querySelectorAll('button.swatch').forEach((s) => s.setAttribute('aria-checked', String(s.dataset.value === state.tint)));
+  }
+  TINTS.forEach((c) => {
+    tintBox.insertAdjacentHTML('beforeend', `<button class="swatch" role="radio" aria-label="Оттенок ${c}" data-value="${c}" style="--c:${c}"><span></span></button>`);
+  });
+  tintBox.insertAdjacentHTML('beforeend', `<label class="swatch custom" title="Свой цвет"><span></span><input type="color" value="#A78BFA" aria-label="Свой оттенок"></label>`);
+  tintBox.addEventListener('click', (e) => {
+    const s = e.target.closest('button.swatch');
+    if (!s) return;
+    state.tint = s.dataset.value;
+    markTint();
+    applyLook();
+  });
+  tintBox.querySelector('input').addEventListener('input', (e) => {
+    state.tint = e.target.value.toUpperCase();
+    markTint();
+    applyLook();
+  });
+
+  /* обои */
+  const wpBox = document.querySelector('[data-group="wallpaper"]');
+  WALLPAPERS.forEach((w, i) => {
+    wpBox.insertAdjacentHTML('beforeend', `<button class="swatch" role="radio" aria-label="Обои «${w.name}»" data-index="${i}" style="--c:${w.dark}"><span></span></button>`);
+  });
+  const markWallpaper = () => wpBox.querySelectorAll('.swatch').forEach((s) => s.setAttribute('aria-checked', String(Number(s.dataset.index) === state.wallpaper)));
+  wpBox.addEventListener('click', (e) => {
+    const s = e.target.closest('.swatch');
+    if (!s) return;
+    state.wallpaper = Number(s.dataset.index);
+    markWallpaper();
+    applyLook();
+  });
+
+  /* =========================================================
+     ГЛАВНЫЙ ЦИКЛ АНИМАЦИИ (60 кадров в секунду)
+     ========================================================= */
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    const t = track();
+
+    if (state.playing) {
+      state.elapsed += dt;
+      if (state.elapsed >= t.duration) {
+        if (state.repeat) state.elapsed = 0;
+        else go(1);
+      }
+    }
+
+    // плавный подъём/спад столбиков (~400 мс)
+    const target = state.playing ? 1 : 0.05;
+    motion.level = reduceMotion ? target : motion.level + (target - motion.level) * (1 - Math.exp(-dt / 0.11));
+
+    // «биты» в темпе трека
+    if (state.playing && !reduceMotion) {
+      motion.t += dt;
+      motion.beatClock += dt;
+      const beatLen = 60 / t.bpm;
+      if (motion.beatClock >= beatLen) {
+        motion.beatClock -= beatLen;
+        motion.beats += 1;
+        if (motion.beats % 4 === 0 || Math.random() < 0.18) motion.beat = 1;
+      }
+    }
+    motion.beat *= Math.exp(-dt / 0.16);
+
+    const p = renderProgress();
+    const colors = currentColors(now);
+    for (const w of waves) {
+      w.update(dt);
+      w.draw(p, colors);
+    }
+    requestAnimationFrame(frame);
+  }
+
+  /* =========================================================
+     СТАРТ
+     ========================================================= */
+  markTint();
+  markWallpaper();
+  setPlaying(true);
+  showTrack(0);
+  applyLook();
+  colorAnim.from = colorAnim.to; // без перетекания при первом запуске
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
