@@ -46,6 +46,8 @@ struct WaveformView: View {
                         }
                     }
                     .shadow(color: glow(index: i, played: played), radius: 4)
+                    // Tinted / clear Home Screen: the played part takes the accent tint
+                    .widgetAccentable(i <= played)
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height)
@@ -73,6 +75,20 @@ struct WaveformView: View {
 
 // MARK: - Artwork & vinyl
 
+extension Image {
+    /// With tinted or clear Home Screen icons iOS hides widget images unless
+    /// told otherwise. This keeps the cover visible, desaturated and tinted
+    /// to match the rest of the Home Screen.
+    @ViewBuilder
+    func clearModeArtwork() -> some View {
+        if #available(iOS 18.0, *) {
+            self.widgetAccentedRenderingMode(.accentedDesaturated)
+        } else {
+            self
+        }
+    }
+}
+
 struct ArtworkView: View {
     let image: UIImage?
     let palette: Palette
@@ -82,7 +98,7 @@ struct ArtworkView: View {
     var body: some View {
         ZStack {
             if let image {
-                Image(uiImage: image).resizable().scaledToFill()
+                Image(uiImage: image).resizable().clearModeArtwork().scaledToFill()
             } else {
                 LinearGradient(colors: [palette.accent, palette.top], startPoint: .topLeading, endPoint: .bottomTrailing)
                 Image(systemName: "music.note")
@@ -121,7 +137,7 @@ struct VinylView: View {
                 }
                 Group {
                     if let image {
-                        Image(uiImage: image).resizable().scaledToFill()
+                        Image(uiImage: image).resizable().clearModeArtwork().scaledToFill()
                     } else {
                         palette.accent
                     }
@@ -162,7 +178,7 @@ struct EqualizerBadge: View {
             HStack(alignment: .bottom, spacing: 1.5) {
                 ForEach(0..<4, id: \.self) { i in
                     let level = isPlaying ? 0.3 + 0.7 * abs(sin(Double(frame) * 1.7 + Double(i) * 1.3)) : 0.25
-                    Capsule().fill(accent).frame(width: 2.5, height: 10 * level)
+                    Capsule().fill(accent).frame(width: 2.5, height: 10 * level).widgetAccentable()
                 }
             }
             .frame(height: 10, alignment: .bottom)
@@ -175,7 +191,7 @@ struct EqualizerBadge: View {
                     .lineLimit(1)
             }
             if source == .spotify {
-                SpotifyTag()
+                SpotifyTag().widgetAccentable()
             }
         }
     }
