@@ -42,10 +42,13 @@ final class SpotifyConnection: ObservableObject {
         clientID.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    @Published private(set) var hasStatsAccess = false
+
     func reload() {
         let session = SpotifySessionStore.load()
         isConnected = session != nil
         userName = session?.userName
+        hasStatsAccess = session?.hasStatsAccess ?? false
     }
 
     /// skytify://spotify/connect, opened by tapping the widget.
@@ -65,7 +68,8 @@ final class SpotifyConnection: ObservableObject {
                 accessToken: tokens.access_token,
                 refreshToken: refreshToken,
                 expiresAt: Date().addingTimeInterval(tokens.expires_in),
-                userName: nil
+                userName: nil,
+                scope: tokens.scope
             )
             try SpotifySessionStore.save(session)
 

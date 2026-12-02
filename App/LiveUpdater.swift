@@ -86,17 +86,43 @@ final class LiveUpdater: ObservableObject {
         var parts: [String] = []
         var playing = false
 
+        var appleObservation: PlaybackObservation?
+        var spotifyObservation: PlaybackObservation?
+
         let music = MPMusicPlayerController.systemMusicPlayer
         if let item = music.nowPlayingItem {
             let isPlaying = music.playbackState == .playing
             playing = playing || isPlaying
             parts.append("a|\(item.persistentID)|\(isPlaying)|\(music.shuffleMode.rawValue)|\(music.repeatMode.rawValue)")
+            appleObservation = PlaybackObservation(
+                source: .appleMusic,
+                title: item.title ?? "Без названия",
+                artist: item.artist ?? "Неизвестный исполнитель",
+                album: item.albumTitle ?? "",
+                duration: item.playbackDuration,
+                isPlaying: isPlaying
+            )
         }
 
         if SpotifySessionStore.load() != nil, let state = try? await SpotifyAPI.playerState() {
             playing = playing || state.is_playing
             parts.append("s|\(state.item?.name ?? "-")|\(state.item?.duration_ms ?? 0)|\(state.is_playing)|\(state.shuffle_state ?? false)|\(state.repeat_state ?? "")")
+            if let item = state.item {
+                let images = (item.album?.images ?? []).sorted { ($0.width ?? 0) < ($1.width ?? 0) }
+                spotifyObservation = PlaybackObservation(
+                    source: .spotify,
+                    title: item.name,
+                    artist: item.artists?.map(\.name).joined(separator: ", ") ?? item.show?.name ?? "Spotify",
+                    album: item.album?.name ?? "",
+                    duration: Double(item.duration_ms) / 1000,
+                    isPlaying: state.is_playing,
+                    artworkURL: (images.first { ($0.width ?? 0) >= 250 } ?? images.last)?.url,
+                    uri: item.uri
+                )
+            }
         }
+
+        ListeningLog.shared.observe(ListeningLog.pick(spotify: spotifyObservation, apple: appleObservation))
 
         let signature = parts.joined(separator: "#")
         if signature != lastSignature {

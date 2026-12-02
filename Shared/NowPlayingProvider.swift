@@ -34,6 +34,8 @@ struct TrackInfo {
     let palette: Palette
     /// Stable per-track seed: the same song always gets the same waveform.
     let seed: UInt64
+    var artworkURL: String? = nil
+    var uri: String? = nil
 
     var endDate: Date { startDate.addingTimeInterval(duration) }
 
@@ -255,7 +257,9 @@ enum SpotifyReader {
             repeatState: repeatState,
             artwork: artwork,
             palette: artwork.flatMap { Palette(image: $0) } ?? Palette.preset(seed: seed),
-            seed: seed
+            seed: seed,
+            artworkURL: picked?.url,
+            uri: item.uri
         )
     }
 }

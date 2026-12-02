@@ -29,7 +29,9 @@ enum SpotifyError: LocalizedError {
 enum SpotifyAPI {
     static let redirectURI = "skytify-spotify://callback"
     static let callbackScheme = "skytify-spotify"
-    static let scopes = "user-read-playback-state user-modify-playback-state user-read-currently-playing"
+    static let scopes = "user-read-playback-state user-modify-playback-state user-read-currently-playing user-top-read user-read-recently-played"
+    /// Scopes needed by the Top and History tabs (added in 1.5).
+    static let statsScopes = ["user-top-read", "user-read-recently-played"]
 
     // MARK: Tokens
 
@@ -37,6 +39,7 @@ enum SpotifyAPI {
         let access_token: String
         let expires_in: Double
         let refresh_token: String?
+        let scope: String?
     }
 
     static func tokenRequest(_ form: [String: String]) async throws -> TokenResponse {
@@ -114,6 +117,8 @@ enum SpotifyAPI {
         }
 
         struct Item: Decodable {
+            let id: String?
+            let uri: String?
             let name: String
             let duration_ms: Int
             let explicit: Bool?
@@ -163,6 +168,63 @@ enum SpotifyAPI {
         guard let data = try await request("GET", "/me") else { return nil }
         let me = try JSONDecoder().decode(Me.self, from: data)
         return me.display_name ?? me.id
+    }
+
+    // MARK: Stats
+
+    enum TimeRange: String, CaseIterable, Identifiable {
+        case short = "short_term"
+        case medium = "medium_term"
+        case long = "long_term"
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .short: return "4 недели"
+            case .medium: return "6 месяцев"
+            case .long: return "Всё время"
+            }
+        }
+    }
+
+    struct TopArtist: Decodable, Identifiable {
+        let id: String
+        let name: String
+        let uri: String?
+        let images: [PlayerState.Image]?
+        let genres: [String]?
+        let popularity: Int?
+    }
+
+    struct RecentPlay: Decodable {
+        let track: PlayerState.Item
+        let played_at: String
+    }
+
+    private struct Page<T: Decodable>: Decodable {
+        let items: [T]
+    }
+
+    private static func decodePage<T: Decodable>(_ path: String, as type: T.Type) async throws -> [T] {
+        guard let data = try await request("GET", path) else { return [] }
+        do {
+            return try JSONDecoder().decode(Page<T>.self, from: data).items
+        } catch {
+            throw SpotifyError.badResponse
+        }
+    }
+
+    static func topTracks(_ range: TimeRange) async throws -> [PlayerState.Item] {
+        try await decodePage("/me/top/tracks?time_range=\(range.rawValue)&limit=30", as: PlayerState.Item.self)
+    }
+
+    static func topArtists(_ range: TimeRange) async throws -> [TopArtist] {
+        try await decodePage("/me/top/artists?time_range=\(range.rawValue)&limit=30", as: TopArtist.self)
+    }
+
+    static func recentlyPlayed() async throws -> [RecentPlay] {
+        try await decodePage("/me/player/recently-played?limit=50", as: RecentPlay.self)
     }
 
     enum Command {

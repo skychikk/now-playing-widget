@@ -8,10 +8,10 @@ struct ContentView: View {
     @EnvironmentObject private var spotify: SpotifyConnection
     @EnvironmentObject private var music: MusicAccess
     @EnvironmentObject private var live: LiveUpdater
-    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.webAuthenticationSession) private var webAuth
 
-    @State private var nowPlaying: NowPlayingSource.Result?
+    @EnvironmentObject private var store: NowPlayingStore
+    private var nowPlaying: NowPlayingSource.Result? { store.result }
     @State private var previewSize: PreviewSize = .medium
 
     private var palette: Palette { nowPlaying?.track?.palette ?? .idle }
@@ -56,16 +56,6 @@ struct ContentView: View {
                 .animation(.easeInOut(duration: 0.8), value: nowPlaying?.track?.title)
         }
         .foregroundStyle(.white)
-        .task(id: scenePhase) {
-            guard scenePhase == .active else { return }
-            spotify.reload()
-            music.refresh()
-            WidgetCenter.shared.reloadAllTimelines()
-            while !Task.isCancelled {
-                nowPlaying = await NowPlayingSource.current()
-                try? await Task.sleep(nanoseconds: 5_000_000_000)
-            }
-        }
         .alert(item: $spotify.message) { message in
             Alert(title: Text(message.title), message: Text(message.text), dismissButton: .default(Text("OK")))
         }
@@ -385,7 +375,7 @@ private struct DiagnosticRow: View {
 
 // MARK: - Building blocks
 
-private struct Card<Content: View>: View {
+struct Card<Content: View>: View {
     let title: String
     let symbol: String
     let tint: Color
@@ -408,7 +398,7 @@ private struct Card<Content: View>: View {
     }
 }
 
-private struct StatusRow: View {
+struct StatusRow: View {
     let ok: Bool
     let text: String
 
@@ -457,7 +447,7 @@ private struct CopyRow: View {
     }
 }
 
-private struct Step: View {
+struct Step: View {
     let number: Int
     let text: String
 
@@ -480,7 +470,7 @@ private struct Step: View {
     }
 }
 
-private extension Text {
+extension Text {
     func cardText() -> some View {
         font(.subheadline).foregroundStyle(.white.opacity(0.75))
     }

@@ -81,6 +81,13 @@ struct SpotifySession: Codable {
     var refreshToken: String
     var expiresAt: Date
     var userName: String?
+    /// Granted scopes (nil for logins made before 1.5).
+    var scope: String?
+
+    var hasStatsAccess: Bool {
+        let granted = Set((scope ?? "").split(separator: " ").map(String.init))
+        return SpotifyAPI.statsScopes.allSatisfy(granted.contains)
+    }
 }
 
 /// Stores the Spotify login in the App Group when there is one. Without it
