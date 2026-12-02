@@ -517,13 +517,13 @@ struct ListeningStats {
         // Days in a row with music, up to today (or yesterday)
         let activeDays = Set(allPlays.map { calendar.startOfDay(for: $0.startedAt) })
         var streak = 0
-        var cursor = calendar.startOfDay(for: now)
-        if !activeDays.contains(cursor) {
-            cursor = calendar.date(byAdding: .day, value: -1, to: cursor)!
+        var streakDay = calendar.startOfDay(for: now)
+        if !activeDays.contains(streakDay) {
+            streakDay = calendar.date(byAdding: .day, value: -1, to: streakDay)!
         }
-        while activeDays.contains(cursor) {
+        while activeDays.contains(streakDay) {
             streak += 1
-            cursor = calendar.date(byAdding: .day, value: -1, to: cursor)!
+            streakDay = calendar.date(byAdding: .day, value: -1, to: streakDay)!
         }
         self.streak = streak
     }
