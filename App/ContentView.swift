@@ -7,6 +7,7 @@ import WidgetKit
 struct ContentView: View {
     @EnvironmentObject private var spotify: SpotifyConnection
     @EnvironmentObject private var music: MusicAccess
+    @EnvironmentObject private var live: LiveUpdater
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.webAuthenticationSession) private var webAuth
 
@@ -25,6 +26,7 @@ struct ContentView: View {
                 VStack(spacing: 18) {
                     header
                     preview
+                    liveCard
                     spotifyCard.id("spotify")
                     musicCard
                     howToCard
@@ -167,6 +169,29 @@ struct ContentView: View {
             } else {
                 IdleView(family: previewSize.family, spotifyConnected: entry.spotifyConnected,
                          spotifyError: entry.spotifyError)
+            }
+        }
+    }
+
+    // MARK: Instant update
+
+    private var liveCard: some View {
+        Card(title: "Мгновенное обновление", symbol: "bolt.fill", tint: .yellow) {
+            Toggle(isOn: $live.isEnabled) {
+                Text(live.isEnabled ? "Включено" : "Выключено").font(.subheadline.weight(.semibold))
+            }
+            .tint(.yellow)
+            Text("Виджет меняет трек через пару секунд после переключения. SkyTify тихо работает в фоне: звук не играет и музыке не мешает, но батарея садится чуть быстрее.")
+                .cardText()
+            if live.isEnabled {
+                if let lastChange = live.lastChange {
+                    StatusRow(ok: true, text: "Последнее обновление: " + lastChange.formatted(date: .omitted, time: .standard))
+                } else {
+                    StatusRow(ok: live.isRunning, text: live.isRunning ? "Следит за музыкой" : "Не запустилось, переключи ещё раз")
+                }
+                Label("Не закрывай SkyTify свайпом из списка приложений, иначе слежение остановится.", systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.yellow.opacity(0.85))
             }
         }
     }
