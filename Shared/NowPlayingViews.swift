@@ -264,6 +264,11 @@ struct IdleView: View {
     private var hint: String {
         if let spotifyError { return spotifyError }
         if spotifyConnected { return "Включи трек в Spotify или «Музыке» — виджет оживёт" }
+        if !SpotifySessionStore.usesSharedContainer {
+            return family == .systemSmall
+                ? "Открой SkyTify и скопируй ключ для виджета"
+                : "Включи трек в «Музыке» или открой SkyTify и скопируй ключ Spotify для виджета"
+        }
         return family == .systemSmall
             ? "Нажми, чтобы подключить Spotify"
             : "Включи трек в «Музыке» или нажми сюда, чтобы подключить Spotify"

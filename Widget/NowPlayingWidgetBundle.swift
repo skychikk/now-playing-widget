@@ -12,7 +12,7 @@ struct NowPlayingWidget: Widget {
     let kind = "NowPlayingWidget"
 
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: kind, provider: NowPlayingProvider()) { entry in
+        AppIntentConfiguration(kind: kind, intent: SkyTifyWidgetConfig.self, provider: NowPlayingProvider()) { entry in
             NowPlayingEntryView(entry: entry)
         }
         .configurationDisplayName("SkyTify")

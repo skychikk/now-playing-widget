@@ -74,7 +74,7 @@ struct NowPlayingEntry: TimelineEntry {
     var progress: Double { track?.progress(at: date) ?? 0 }
 }
 
-struct NowPlayingProvider: TimelineProvider {
+struct NowPlayingProvider: AppIntentTimelineProvider {
     /// Seconds between animation frames while a track plays.
     static let step: TimeInterval = 2
 
@@ -82,23 +82,20 @@ struct NowPlayingProvider: TimelineProvider {
         NowPlayingEntry(date: Date(), track: .sample, frame: 0)
     }
 
-    func getSnapshot(in context: Context, completion: @escaping (NowPlayingEntry) -> Void) {
+    func snapshot(for configuration: SkyTifyWidgetConfig, in context: Context) async -> NowPlayingEntry {
         if context.isPreview {
-            completion(NowPlayingEntry(date: Date(), track: .sample, frame: 0))
-            return
+            return NowPlayingEntry(date: Date(), track: .sample, frame: 0)
         }
-        Task {
-            let now = await NowPlayingSource.current()
-            completion(NowPlayingEntry(date: Date(), track: now.track ?? .sample, frame: 0,
-                                       spotifyConnected: now.spotifyConnected))
-        }
+        SpotifySessionStore.adoptWidgetKey(configuration.spotifyKey)
+        let now = await NowPlayingSource.current()
+        return NowPlayingEntry(date: Date(), track: now.track ?? .sample, frame: 0,
+                               spotifyConnected: now.spotifyConnected)
     }
 
-    func getTimeline(in context: Context, completion: @escaping (Timeline<NowPlayingEntry>) -> Void) {
-        Task {
-            let now = await NowPlayingSource.current()
-            completion(Self.timeline(for: now, at: Date()))
-        }
+    func timeline(for configuration: SkyTifyWidgetConfig, in context: Context) async -> Timeline<NowPlayingEntry> {
+        SpotifySessionStore.adoptWidgetKey(configuration.spotifyKey)
+        let now = await NowPlayingSource.current()
+        return Self.timeline(for: now, at: Date())
     }
 
     static func timeline(for now: NowPlayingSource.Result, at date: Date) -> Timeline<NowPlayingEntry> {

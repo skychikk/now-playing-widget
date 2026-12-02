@@ -1,6 +1,7 @@
 import AuthenticationServices
 import MediaPlayer
 import SwiftUI
+import UIKit
 import WidgetKit
 
 struct ContentView: View {
@@ -23,6 +24,7 @@ struct ContentView: View {
                     spotifyCard.id("spotify")
                     musicCard
                     howToCard
+                    diagnosticsCard
                     Text("SkyTify не собирает данные: вход в Spotify и токены хранятся только на этом iPhone.")
                         .font(.footnote)
                         .foregroundStyle(.white.opacity(0.45))
@@ -170,6 +172,9 @@ struct ContentView: View {
                 StatusRow(ok: true, text: "Подключено" + (spotify.userName.map { ": \($0)" } ?? ""))
                 Text("Виджет показывает, что играет в твоём Spotify на любом устройстве. Кнопки управления работают с Premium.")
                     .cardText()
+                if !SpotifySessionStore.usesSharedContainer {
+                    widgetKeySection
+                }
                 Button(role: .destructive) {
                     spotify.disconnect()
                 } label: {
@@ -229,6 +234,40 @@ struct ContentView: View {
         }
     }
 
+    /// Installs without an App Group: the widget needs its own Spotify login.
+    private var widgetKeySection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Ещё один шаг для виджета", systemImage: "key.fill")
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(.yellow)
+            Text("Твоя программа для установки не создала общую папку для приложения и виджета, поэтому виджету нужен свой ключ Spotify.")
+                .cardText()
+            VStack(alignment: .leading, spacing: 8) {
+                Step(1, "Нажми кнопку ниже и подтверди вход: ключ скопируется.")
+                Step(2, "Зажми виджет SkyTify на экране «Домой» → «Изменить виджет».")
+                Step(3, "Нажми на поле «Ключ Spotify» → «Вставить» → закрой.")
+            }
+            Button {
+                Task { await spotify.copyWidgetKey(using: webAuth) }
+            } label: {
+                HStack {
+                    if spotify.isWorking { ProgressView().tint(.black) }
+                    Label(spotify.widgetKeyCopied ? "Скопировать ключ ещё раз" : "Скопировать ключ для виджета",
+                          systemImage: "doc.on.doc.fill")
+                        .fontWeight(.bold)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 4)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.yellow)
+            .foregroundStyle(.black)
+            .disabled(spotify.isWorking)
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 14).fill(Color.yellow.opacity(0.1)))
+    }
+
     // MARK: Apple Music
 
     private var musicCard: some View {
@@ -270,6 +309,44 @@ struct ContentView: View {
                 Step(4, "«Добавить виджет» → «Готово».")
                 Step(5, "Для экрана блокировки: зажми его → «Настроить» → «Экран блокировки» → поле под часами.")
             }
+        }
+    }
+}
+
+extension ContentView {
+    /// Helps figure out what the sideloading tool did to the App Group.
+    var diagnosticsCard: some View {
+        Card(title: "Диагностика", symbol: "stethoscope", tint: .white.opacity(0.7)) {
+            DisclosureGroup("Подробности для отладки") {
+                VStack(alignment: .leading, spacing: 6) {
+                    DiagnosticRow(name: "Общая папка", value: SpotifySessionStore.usesSharedContainer ? "есть ✅" : "нет — режим ключа 🔑")
+                    DiagnosticRow(name: "Bundle ID", value: Bundle.main.bundleIdentifier ?? "—")
+                    DiagnosticRow(name: "Группы в подписи", value: list(SharedStore.signedGroups))
+                    DiagnosticRow(name: "Группы в профиле", value: list(SharedStore.profileGroups))
+                    DiagnosticRow(name: "Проверены", value: list(SharedStore.candidateGroups))
+                    DiagnosticRow(name: "Версия", value: (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "—")
+                }
+                .padding(.top, 8)
+                .textSelection(.enabled)
+            }
+            .font(.subheadline.weight(.semibold))
+            .tint(.white)
+        }
+    }
+
+    private func list(_ items: [String]) -> String {
+        items.isEmpty ? "нет" : items.joined(separator: "\n")
+    }
+}
+
+private struct DiagnosticRow: View {
+    let name: String
+    let value: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(name).font(.caption).foregroundStyle(.white.opacity(0.55))
+            Text(value).font(.system(.caption, design: .monospaced)).foregroundStyle(.white.opacity(0.9))
         }
     }
 }
