@@ -13,7 +13,7 @@ struct PlayerView: View {
     @State private var shareImage: Image?
     @State private var likeOverride: Bool?
     @State private var sheet: PlayerSheet?
-    @State private var showParty = false
+    @State private var showParty = ScreenshotMode.screen == "party"
     @State private var wallpaperImage: Image?
     @ObservedObject private var notes = NotesStore.shared
 
@@ -46,6 +46,7 @@ struct PlayerView: View {
                     .padding(.bottom, 32)
                 }
                 .scrollIndicators(.hidden)
+            .defaultScrollAnchor(ScreenshotMode.anchor)
             } else {
                 VStack(spacing: 24) {
                     emptyState
@@ -338,6 +339,10 @@ struct PlayerView: View {
     // MARK: Queue
 
     private func loadQueue() async {
+        if ScreenshotMode.isDemo {
+            queue = Array(ScreenshotMode.demoTracks.dropFirst(3).prefix(4))
+            return
+        }
         guard track?.source == .spotify, let items = try? await SpotifyAPI.queue() else {
             queue = []
             return

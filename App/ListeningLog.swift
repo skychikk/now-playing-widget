@@ -103,6 +103,10 @@ final class ListeningLog: ObservableObject {
     }()
 
     private init() {
+        if ScreenshotMode.isDemo {
+            plays = ScreenshotMode.demoPlays()
+            return
+        }
         if let data = try? Data(contentsOf: fileURL),
            let saved = try? JSONDecoder().decode([Play].self, from: data) {
             plays = saved
@@ -233,6 +237,7 @@ final class ListeningLog: ObservableObject {
     private static let saveQueue = DispatchQueue(label: "skytify.listening-log.save", qos: .utility)
 
     private func save() {
+        guard !ScreenshotMode.isDemo else { return }
         let snapshot = plays
         let url = fileURL
         Self.saveQueue.async {

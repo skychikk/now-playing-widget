@@ -12,7 +12,7 @@ struct StatsView: View {
     @State private var customEnd = Date()
     @State private var shareImage: Image?
     @State private var showImporter = false
-    @State private var showWrapped = false
+    @State private var showWrapped = ScreenshotMode.screen == "wrapped"
     @State private var isImporting = false
     @State private var importMessage: AppMessage?
     @Environment(\.displayScale) private var displayScale
@@ -74,6 +74,7 @@ struct StatsView: View {
                 .padding(.bottom, 24)
             }
             .scrollIndicators(.hidden)
+            .defaultScrollAnchor(ScreenshotMode.anchor)
             .background(AppBackground())
             .navigationTitle("Статистика")
             .refreshable { await importSpotify() }

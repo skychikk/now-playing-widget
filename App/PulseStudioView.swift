@@ -526,9 +526,9 @@ struct DemoTrack {
         return made
     }
 
-    func track(elapsed: Double, playing: Bool, now: Date) -> TrackInfo {
+    func track(elapsed: Double, playing: Bool, now: Date, source: TrackSource = .appleMusic) -> TrackInfo {
         TrackInfo(
-            source: .appleMusic,
+            source: source,
             title: title,
             artist: artist,
             album: "",

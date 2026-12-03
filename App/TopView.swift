@@ -36,6 +36,7 @@ struct TopView: View {
                 .padding(.bottom, 24)
             }
             .scrollIndicators(.hidden)
+            .defaultScrollAnchor(ScreenshotMode.anchor)
             .background(AppBackground())
             .navigationTitle("Топ")
             .alert(item: $playlistMessage) { message in
@@ -52,6 +53,11 @@ struct TopView: View {
     }
 
     private func loadSpotify() async {
+        if ScreenshotMode.isDemo {
+            artists = ScreenshotMode.demoArtists
+            tracks = ScreenshotMode.demoTracks
+            return
+        }
         guard spotify.hasStatsAccess else { return }
         isLoading = true
         defer { isLoading = false }

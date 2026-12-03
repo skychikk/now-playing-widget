@@ -8,6 +8,10 @@ final class NowPlayingStore: ObservableObject {
     @Published private(set) var result: NowPlayingSource.Result?
 
     func refresh() async {
+        if ScreenshotMode.isDemo {
+            result = NowPlayingSource.Result(track: ScreenshotMode.demoTrack(), spotifyConnected: true, spotifyError: nil)
+            return
+        }
         result = await NowPlayingSource.current()
         let observation = result?.track.map { PlaybackObservation($0) }
         ListeningLog.shared.observe(observation?.isPlaying == true ? observation : nil)
@@ -24,10 +28,27 @@ struct RootView: View {
     @EnvironmentObject private var music: MusicAccess
     @EnvironmentObject private var store: NowPlayingStore
     @Environment(\.scenePhase) private var scenePhase
-    @State private var tab: Tab = .widget
+    @State private var tab: Tab = {
+        switch ScreenshotMode.tab {
+        case "player": return .player
+        case "stats": return .stats
+        case "top": return .top
+        case "history": return .history
+        default: return .widget
+        }
+    }()
     @AppStorage("appTheme") private var themeRaw = AppTheme.neon.rawValue
 
     var body: some View {
+        if ScreenshotMode.screen == "gallery" {
+            WidgetGalleryView(page: ScreenshotMode.page)
+                .task { await store.refresh() }
+        } else {
+            tabs
+        }
+    }
+
+    private var tabs: some View {
         TabView(selection: $tab) {
             ContentView()
                 .tabItem { Label("Виджет", systemImage: "waveform") }

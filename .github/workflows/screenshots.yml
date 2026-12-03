@@ -1,0 +1,70 @@
+name: Simulator screenshots
+
+# Builds SkyTify for the iOS Simulator, opens every screen in demo mode
+# and saves screenshots (download them from the run's Artifacts).
+on:
+  workflow_dispatch:
+
+jobs:
+  screenshots:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate the Xcode project
+        run: xcodegen generate
+
+      - name: Build for the simulator
+        run: |
+          xcodebuild -project SkyTify.xcodeproj -scheme SkyTify -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build | tail -n 30
+          test -d build/Build/Products/Debug-iphonesimulator/SkyTify.app
+
+      - name: Take screenshots
+        run: |
+          DEVICE=$(xcrun simctl list devices available | grep -m1 -E "iPhone 1[5-7] Pro \(" | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          echo "Simulator: $DEVICE"
+          xcrun simctl boot "$DEVICE"
+          xcrun simctl bootstatus "$DEVICE" -b
+          xcrun simctl ui "$DEVICE" appearance dark
+          xcrun simctl status_bar "$DEVICE" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3
+          xcrun simctl install "$DEVICE" build/Build/Products/Debug-iphonesimulator/SkyTify.app
+          mkdir -p shots
+          shot() {
+            name=$1; shift
+            xcrun simctl launch --terminate-running-process "$DEVICE" com.skychikk.skytify -SKYTIFY_DEMO 1 "$@" > /dev/null
+            sleep 6
+            xcrun simctl io "$DEVICE" screenshot "shots/$name.png" > /dev/null
+            echo "saved $name"
+          }
+          shot 01-widget-settings
+          shot 02-widget-settings-bottom -SKYTIFY_ANCHOR bottom
+          shot 03-design -widgetTab.section design
+          shot 04-design-center -widgetTab.section design -SKYTIFY_ANCHOR center
+          shot 05-design-bottom -widgetTab.section design -SKYTIFY_ANCHOR bottom
+          shot 06-player -SKYTIFY_TAB player
+          shot 07-player-bottom -SKYTIFY_TAB player -SKYTIFY_ANCHOR bottom
+          shot 08-stats -SKYTIFY_TAB stats
+          shot 09-stats-center -SKYTIFY_TAB stats -SKYTIFY_ANCHOR center
+          shot 10-stats-bottom -SKYTIFY_TAB stats -SKYTIFY_ANCHOR bottom
+          shot 11-top -SKYTIFY_TAB top
+          shot 12-top-bottom -SKYTIFY_TAB top -SKYTIFY_ANCHOR bottom
+          shot 13-history -SKYTIFY_TAB history
+          shot 14-wrapped-0 -SKYTIFY_TAB stats -SKYTIFY_SCREEN wrapped -SKYTIFY_PAGE 0
+          shot 15-wrapped-1 -SKYTIFY_TAB stats -SKYTIFY_SCREEN wrapped -SKYTIFY_PAGE 1
+          shot 16-wrapped-3 -SKYTIFY_TAB stats -SKYTIFY_SCREEN wrapped -SKYTIFY_PAGE 3
+          shot 17-wrapped-5 -SKYTIFY_TAB stats -SKYTIFY_SCREEN wrapped -SKYTIFY_PAGE 5
+          shot 18-party -SKYTIFY_TAB player -SKYTIFY_SCREEN party
+          shot 19-widgets-classic -SKYTIFY_SCREEN gallery -SKYTIFY_PAGE 0
+          shot 20-widgets-pulse -SKYTIFY_SCREEN gallery -SKYTIFY_PAGE 1
+          shot 21-widgets-extra -SKYTIFY_SCREEN gallery -SKYTIFY_PAGE 2
+          shot 22-lock-screen -SKYTIFY_SCREEN gallery -SKYTIFY_PAGE 3
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: shots

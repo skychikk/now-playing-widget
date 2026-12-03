@@ -5,7 +5,7 @@ struct WrappedView: View {
     let stats: ListeningStats
     let periodText: String
     @Environment(\.dismiss) private var dismiss
-    @State private var page = 0
+    @State private var page = ScreenshotMode.page
     @State private var shareImage: Image?
 
     private var slideCount: Int { 6 }

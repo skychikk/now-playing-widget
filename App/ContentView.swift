@@ -53,6 +53,7 @@ struct ContentView: View {
                 .padding(.horizontal, 16)
             }
             .scrollIndicators(.hidden)
+            .defaultScrollAnchor(ScreenshotMode.anchor)
             .onChange(of: spotify.connectRequested) { _, requested in
                 guard requested else { return }
                 spotify.connectRequested = false

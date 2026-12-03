@@ -52,6 +52,14 @@ final class SpotifyConnection: ObservableObject {
     @Published private(set) var hasPlaylistAccess = false
 
     func reload() {
+        if ScreenshotMode.isDemo {
+            isConnected = true
+            userName = "Demo"
+            hasStatsAccess = true
+            hasLibraryAccess = true
+            hasPlaylistAccess = true
+            return
+        }
         var session = SpotifySessionStore.load()
         if let session {
             // Keep the Keychain copy up to date (tokens get refreshed).
