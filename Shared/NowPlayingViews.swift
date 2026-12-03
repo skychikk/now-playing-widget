@@ -21,6 +21,14 @@ struct NowPlayingEntryView: View {
         if let track = entry.track, !showsBackground, family == .systemSmall {
             // StandBy (iPhone on the charger, sideways): big and simple
             StandByNowPlayingView(entry: entry, track: track)
+        } else if let track = entry.track, entry.design == .cover, family == .accessoryCircular {
+            CoverCircleView(entry: entry, track: track)
+        } else if let track = entry.track, entry.design == .cover,
+                  [.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge].contains(family) {
+            // Just the cover, like a photo
+            PulseArtworkFill(image: track.artwork, palette: track.palette)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
         } else if let track = entry.track, entry.design == .pulse,
            [.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge].contains(family) {
             switch family {
@@ -344,6 +352,26 @@ struct CircularNowPlayingView: View {
         }
         .gaugeStyle(.accessoryCircularCapacity)
         .widgetAccentable()
+    }
+}
+
+/// Lock Screen circle: the cover inside a progress ring.
+struct CoverCircleView: View {
+    let entry: NowPlayingEntry
+    let track: TrackInfo
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(.white.opacity(0.25), lineWidth: 3)
+            Circle()
+                .trim(from: 0, to: entry.progress)
+                .stroke(.white, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .widgetAccentable()
+            PulseArtworkFill(image: track.artwork, palette: track.palette)
+                .clipShape(Circle())
+                .padding(5)
+        }
     }
 }
 

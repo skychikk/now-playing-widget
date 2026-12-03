@@ -240,3 +240,23 @@ struct SmartNextIntent: AppIntent {
         return .result()
     }
 }
+
+/// Starts a track, album or playlist in Spotify (widget buttons). Needs Premium.
+struct PlaySpotifyIntent: AppIntent {
+    static let title: LocalizedStringResource = "Включить в Spotify"
+    static let isDiscoverable = false
+
+    @Parameter(title: "Ссылка Spotify") var uri: String
+
+    init() {}
+
+    init(uri: String) {
+        self.uri = uri
+    }
+
+    func perform() async throws -> some IntentResult {
+        try? await SpotifyAPI.play(uri: uri)
+        await settle(900)
+        return .result()
+    }
+}

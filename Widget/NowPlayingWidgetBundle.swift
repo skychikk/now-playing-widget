@@ -6,6 +6,8 @@ struct NowPlayingWidgetBundle: WidgetBundle {
     var body: some Widget {
         NowPlayingWidget()
         ListsWidget()
+        TodayStatsWidget()
+        TopArtistsWidget()
         NowPlayingLiveActivity()
         if #available(iOS 18.0, *) {
             PlayPauseControl()

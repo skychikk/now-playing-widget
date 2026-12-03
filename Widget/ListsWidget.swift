@@ -7,13 +7,30 @@ import WidgetKit
 // (Spotify history, or the Music app library when Spotify isn't connected).
 
 enum ListKind: String, AppEnum {
-    case upNext, recent
+    case upNext, recent, playlists
 
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Список"
     static let caseDisplayRepresentations: [ListKind: DisplayRepresentation] = [
         .upNext: "Далее в очереди",
         .recent: "Недавно слушал",
+        .playlists: "Мои плейлисты",
     ]
+
+    var title: String {
+        switch self {
+        case .upNext: return "ДАЛЕЕ В ОЧЕРЕДИ"
+        case .recent: return "НЕДАВНО СЛУШАЛ"
+        case .playlists: return "МОИ ПЛЕЙЛИСТЫ"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .upNext: return "text.line.first.and.arrowtriangle.forward"
+        case .recent: return "clock.arrow.circlepath"
+        case .playlists: return "music.note.list"
+        }
+    }
 }
 
 struct ListsWidgetConfig: WidgetConfigurationIntent {
@@ -58,7 +75,14 @@ struct ListsProvider: AppIntentTimelineProvider {
     }
 
     func timeline(for configuration: ListsWidgetConfig, in context: Context) async -> Timeline<ListsEntry> {
-        let limit = context.family == .systemLarge ? 6 : 3
+        let limit: Int
+        switch (context.family, configuration.kind) {
+        case (.systemLarge, .playlists): limit = 8
+        case (.systemLarge, _): limit = 6
+        case (.accessoryRectangular, _): limit = 1
+        case (_, .playlists): limit = 4
+        default: limit = 3
+        }
         let entry = await load(configuration, limit: limit)
         // The queue changes with every track, history a bit slower.
         let minutes: Double = configuration.kind == .upNext ? 5 : 15
@@ -91,6 +115,14 @@ struct ListsProvider: AppIntentTimelineProvider {
                     items = await MainActor.run { Self.musicRecent(limit: limit) }
                 }
                 if items.isEmpty { message = "Пока пусто. Послушай что-нибудь 🎧" }
+            case .playlists:
+                if connected {
+                    let playlists = try await SpotifyAPI.myPlaylists(limit: limit)
+                    items = await Self.items(fromPlaylists: playlists)
+                    if items.isEmpty { message = "Плейлистов пока нет." }
+                } else {
+                    message = "Плейлисты доступны для Spotify. Открой SkyTify, чтобы подключить."
+                }
             }
         } catch {
             message = (error as? LocalizedError)?.errorDescription ?? "Spotify не ответил"
@@ -98,6 +130,21 @@ struct ListsProvider: AppIntentTimelineProvider {
 
         let palette = items.first?.image.flatMap { Palette(image: $0) } ?? .idle
         return ListsEntry(date: Date(), kind: configuration.kind, items: items, message: message, palette: palette)
+    }
+
+    private static func items(fromPlaylists playlists: [SpotifyAPI.SimplePlaylist]) async -> [ListItem] {
+        var result: [ListItem] = []
+        for playlist in playlists {
+            let images = (playlist.images ?? []).sorted { ($0.width ?? 0) < ($1.width ?? 0) }
+            var image: UIImage?
+            if let link = (images.first { ($0.width ?? 0) >= 60 } ?? images.last)?.url, let url = URL(string: link),
+               let download = try? await URLSession.shared.data(from: url) {
+                image = UIImage(data: download.0)?.downscaled(maxSide: 120)
+            }
+            let count = playlist.tracks?.total.map { "\($0) \(RussianWord.tracks($0))" } ?? ""
+            result.append(ListItem(title: playlist.name, artist: count, image: image, uri: playlist.uri))
+        }
+        return result
     }
 
     private static func items(from tracks: [SpotifyAPI.PlayerState.Item]) async -> [ListItem] {
@@ -148,7 +195,7 @@ struct ListsWidget: Widget {
         }
         .configurationDisplayName("SkyTify: списки")
         .description("Далее в очереди или недавно прослушанные треки.")
-        .supportedFamilies([.systemMedium, .systemLarge])
+        .supportedFamilies([.systemMedium, .systemLarge, .accessoryRectangular])
         .contentMarginsDisabled()
     }
 }
@@ -158,11 +205,36 @@ struct ListsWidgetView: View {
     @Environment(\.widgetFamily) private var family
 
     var body: some View {
+        if family == .accessoryRectangular {
+            lockScreen
+        } else {
+            homeScreen
+        }
+    }
+
+    /// Lock Screen: the first item only.
+    private var lockScreen: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Label(entry.kind == .upNext ? "Далее" : (entry.kind == .recent ? "Недавно" : "Плейлист"),
+                  systemImage: entry.kind.symbol)
+                .font(.system(size: 12, weight: .bold))
+                .widgetAccentable()
+            if let item = entry.items.first {
+                Text(item.title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                Text(item.artist).font(.system(size: 12)).opacity(0.75).lineLimit(1)
+            } else {
+                Text(entry.message ?? "Пусто").font(.system(size: 12)).lineLimit(2)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var homeScreen: some View {
         VStack(alignment: .leading, spacing: family == .systemLarge ? 10 : 7) {
             HStack(spacing: 6) {
-                Image(systemName: entry.kind == .upNext ? "text.line.first.and.arrowtriangle.forward" : "clock.arrow.circlepath")
+                Image(systemName: entry.kind.symbol)
                     .font(.system(size: 12, weight: .bold))
-                Text(entry.kind == .upNext ? "ДАЛЕЕ В ОЧЕРЕДИ" : "НЕДАВНО СЛУШАЛ")
+                Text(entry.kind.title)
                     .font(.system(size: 10, weight: .heavy, design: .rounded))
                     .tracking(1.2)
                 Spacer()
@@ -180,6 +252,9 @@ struct ListsWidgetView: View {
                     .foregroundStyle(.white.opacity(0.75))
                     .lineLimit(3)
                 Spacer(minLength: 0)
+            } else if entry.kind == .playlists {
+                playlistGrid
+                Spacer(minLength: 0)
             } else {
                 ForEach(Array(entry.items.enumerated()), id: \.element.id) { index, item in
                     row(item, index: index)
@@ -189,6 +264,26 @@ struct ListsWidgetView: View {
         }
         .foregroundStyle(.white)
         .padding(16)
+    }
+
+    /// Playlist covers; a tap starts the playlist in Spotify (Premium).
+    private var playlistGrid: some View {
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: 4)
+        let size: CGFloat = family == .systemLarge ? 64 : 58
+        return LazyVGrid(columns: columns, spacing: 12) {
+            ForEach(entry.items) { item in
+                Button(intent: PlaySpotifyIntent(uri: item.uri ?? "")) {
+                    VStack(spacing: 4) {
+                        ArtworkView(image: item.image, palette: Palette.preset(seed: StableHash.of(item.title)), size: size, corner: 10)
+                        Text(item.title)
+                            .font(.system(size: 10, weight: .semibold))
+                            .lineLimit(1)
+                    }
+                }
+                .buttonStyle(.plain)
+                .disabled(item.uri == nil)
+            }
+        }
     }
 
     @ViewBuilder
@@ -216,5 +311,14 @@ struct ListsWidgetView: View {
         } else {
             content
         }
+    }
+}
+
+enum RussianWord {
+    static func tracks(_ n: Int) -> String {
+        let mod10 = n % 10, mod100 = n % 100
+        if mod10 == 1 && mod100 != 11 { return "трек" }
+        if (2...4).contains(mod10) && !(12...14).contains(mod100) { return "трека" }
+        return "треков"
     }
 }

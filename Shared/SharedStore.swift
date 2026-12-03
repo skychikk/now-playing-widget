@@ -75,9 +75,15 @@ enum EntitlementsReader {
 }
 
 enum WidgetDesign: String, Codable, CaseIterable, Identifiable {
-    case classic, pulse
+    case classic, pulse, cover
     var id: String { rawValue }
-    var title: String { self == .classic ? "Классический" : "Pulse" }
+    var title: String {
+        switch self {
+        case .classic: return "Классический"
+        case .pulse: return "Pulse"
+        case .cover: return "Обложка"
+        }
+    }
 }
 
 /// The design picked in the app's "Дизайн Pulse" tab. The widget can read it
@@ -115,6 +121,11 @@ struct SpotifySession: Codable {
     var userName: String?
     /// Granted scopes (nil for logins made before 1.5).
     var scope: String?
+
+    var hasPlaylistAccess: Bool {
+        let granted = Set((scope ?? "").split(separator: " ").map(String.init))
+        return SpotifyAPI.playlistScopes.allSatisfy(granted.contains)
+    }
 
     var hasLibraryAccess: Bool {
         let granted = Set((scope ?? "").split(separator: " ").map(String.init))

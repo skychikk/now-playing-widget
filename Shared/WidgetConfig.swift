@@ -66,19 +66,21 @@ struct SkyTifyWidgetConfig: WidgetConfigurationIntent {
 }
 
 enum WidgetStyleOption: String, AppEnum {
-    case auto, classic, pulse
+    case auto, classic, pulse, cover
 
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Стиль"
     static let caseDisplayRepresentations: [WidgetStyleOption: DisplayRepresentation] = [
         .auto: "Как в приложении",
         .classic: "Классический",
         .pulse: "Pulse",
+        .cover: "Только обложка",
     ]
 
     var resolved: WidgetDesign {
         switch self {
         case .classic: return .classic
         case .pulse: return .pulse
+        case .cover: return .cover
         case .auto: return WidgetSettings.design
         }
     }

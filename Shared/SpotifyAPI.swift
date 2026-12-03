@@ -16,6 +16,8 @@ enum SpotifyError: LocalizedError {
             return "Spotify: вход устарел, подключи заново"
         case .http(403):
             return "Spotify 403: добавь свой аккаунт в User Management приложения на developer.spotify.com"
+        case .http(404):
+            return "Spotify: нет активного устройства. Открой Spotify на телефоне или компьютере и попробуй снова"
         case .http(429):
             return "Spotify: слишком много запросов, подожди пару минут"
         case .http(let code):
@@ -29,11 +31,13 @@ enum SpotifyError: LocalizedError {
 enum SpotifyAPI {
     static let redirectURI = "skytify-spotify://callback"
     static let callbackScheme = "skytify-spotify"
-    static let scopes = "user-read-playback-state user-modify-playback-state user-read-currently-playing user-top-read user-read-recently-played user-library-read user-library-modify"
+    static let scopes = "user-read-playback-state user-modify-playback-state user-read-currently-playing user-top-read user-read-recently-played user-library-read user-library-modify playlist-read-private playlist-read-collaborative playlist-modify-private playlist-modify-public"
     /// Scopes needed by the Top and History tabs (added in 1.5).
     static let statsScopes = ["user-top-read", "user-read-recently-played"]
     /// Scopes for the "like" heart (added in 2.0).
     static let libraryScopes = ["user-library-read", "user-library-modify"]
+    /// Scopes for playlists (added in 2.1).
+    static let playlistScopes = ["playlist-read-private", "playlist-modify-private"]
 
     // MARK: Tokens
 
@@ -91,13 +95,18 @@ enum SpotifyAPI {
 
     // MARK: Web API
 
-    private static func request(_ method: String, _ path: String) async throws -> Data? {
+    private static func request(_ method: String, _ path: String, body: [String: Any]? = nil) async throws -> Data? {
         let token = try await validAccessToken()
         var request = URLRequest(url: URL(string: "https://api.spotify.com/v1" + path)!)
         request.httpMethod = method
         request.timeoutInterval = 12
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        if method != "GET" { request.httpBody = Data() }
+        if let body {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        } else if method != "GET" {
+            request.httpBody = Data()
+        }
         let (data, response) = try await URLSession.shared.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         if status == 204 { return nil }
@@ -227,6 +236,111 @@ enum SpotifyAPI {
 
     static func recentlyPlayed() async throws -> [RecentPlay] {
         try await decodePage("/me/player/recently-played?limit=50", as: RecentPlay.self)
+    }
+
+    // MARK: Search, playlists, devices
+
+    struct SimpleAlbum: Decodable, Identifiable {
+        let id: String
+        let name: String
+        let uri: String
+        let images: [PlayerState.Image]?
+        let artists: [PlayerState.Artist]?
+    }
+
+    struct SimplePlaylist: Decodable, Identifiable {
+        let id: String
+        let name: String
+        let uri: String
+        let images: [PlayerState.Image]?
+        let owner: Owner?
+        let tracks: Count?
+
+        struct Owner: Decodable { let display_name: String? }
+        struct Count: Decodable { let total: Int? }
+    }
+
+    struct Device: Decodable {
+        let id: String?
+        let name: String
+        let type: String
+        let is_active: Bool
+        let volume_percent: Int?
+    }
+
+    struct SearchResults {
+        var tracks: [PlayerState.Item] = []
+        var albums: [SimpleAlbum] = []
+        var playlists: [SimplePlaylist] = []
+        var isEmpty: Bool { tracks.isEmpty && albums.isEmpty && playlists.isEmpty }
+    }
+
+    private struct LoosePage<T: Decodable>: Decodable {
+        // Spotify sometimes puts null into playlist lists
+        let items: [T?]
+    }
+
+    private struct SearchResponse: Decodable {
+        let tracks: LoosePage<PlayerState.Item>?
+        let albums: LoosePage<SimpleAlbum>?
+        let playlists: LoosePage<SimplePlaylist>?
+    }
+
+    static func search(_ query: String) async throws -> SearchResults {
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._~")
+        let q = query.addingPercentEncoding(withAllowedCharacters: allowed) ?? query
+        guard let data = try await request("GET", "/search?q=\(q)&type=track,album,playlist&limit=10") else {
+            return SearchResults()
+        }
+        guard let response = try? JSONDecoder().decode(SearchResponse.self, from: data) else {
+            throw SpotifyError.badResponse
+        }
+        return SearchResults(
+            tracks: response.tracks?.items.compactMap { $0 } ?? [],
+            albums: response.albums?.items.compactMap { $0 } ?? [],
+            playlists: response.playlists?.items.compactMap { $0 } ?? []
+        )
+    }
+
+    static func myPlaylists(limit: Int = 50) async throws -> [SimplePlaylist] {
+        guard let data = try await request("GET", "/me/playlists?limit=\(limit)") else { return [] }
+        guard let page = try? JSONDecoder().decode(LoosePage<SimplePlaylist>.self, from: data) else {
+            throw SpotifyError.badResponse
+        }
+        return page.items.compactMap { $0 }
+    }
+
+    static func devices() async throws -> [Device] {
+        struct Response: Decodable { let devices: [Device] }
+        guard let data = try await request("GET", "/me/player/devices") else { return [] }
+        return (try? JSONDecoder().decode(Response.self, from: data))?.devices ?? []
+    }
+
+    /// Moves playback to another device (and keeps playing).
+    static func transfer(to deviceID: String) async throws {
+        _ = try await request("PUT", "/me/player", body: ["device_ids": [deviceID], "play": true])
+    }
+
+    /// Plays a track, or an album / playlist from its start. Needs Premium.
+    static func play(uri: String) async throws {
+        let body: [String: Any] = uri.contains(":track:") ? ["uris": [uri]] : ["context_uri": uri]
+        _ = try await request("PUT", "/me/player/play", body: body)
+    }
+
+    /// Creates a private playlist with these tracks; returns its URI.
+    static func createPlaylist(name: String, description: String, uris: [String]) async throws -> String {
+        struct Me: Decodable { let id: String }
+        struct Created: Decodable { let id: String; let uri: String }
+        guard let meData = try await request("GET", "/me"),
+              let me = try? JSONDecoder().decode(Me.self, from: meData) else { throw SpotifyError.badResponse }
+        guard let data = try await request("POST", "/users/\(me.id)/playlists",
+                                           body: ["name": name, "public": false, "description": description]),
+              let created = try? JSONDecoder().decode(Created.self, from: data) else { throw SpotifyError.badResponse }
+        if !uris.isEmpty {
+            _ = try await request("POST", "/playlists/\(created.id)/tracks", body: ["uris": Array(uris.prefix(100))])
+        }
+        return created.uri
     }
 
     // MARK: Library and queue
