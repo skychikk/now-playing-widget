@@ -35,6 +35,8 @@
 	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>NSAppleMusicUsageDescription</key>
 	<string>SkyTify показывает в виджете трек, который сейчас играет в «Музыке»</string>
 	<key>UIApplicationSceneManifest</key>

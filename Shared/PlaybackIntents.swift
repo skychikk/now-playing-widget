@@ -169,3 +169,74 @@ struct CycleRepeatIntent: AppIntent {
         return .result()
     }
 }
+
+struct ToggleLikeIntent: AppIntent {
+    static let title: LocalizedStringResource = "Нравится"
+    static let isDiscoverable = false
+
+    @Parameter(title: "Трек") var trackID: String
+    @Parameter(title: "Уже нравится") var isLiked: Bool
+
+    init() {}
+
+    init(trackID: String, isLiked: Bool) {
+        self.trackID = trackID
+        self.isLiked = isLiked
+    }
+
+    func perform() async throws -> some IntentResult {
+        try? await SpotifyAPI.setSaved(!isLiked, trackID: trackID)
+        await settle(500)
+        return .result()
+    }
+}
+
+/// Which player a Control Center button should act on.
+enum SmartPlayer {
+    /// Spotify if it's playing (or ready), otherwise the Music app.
+    static func pickSpotify() async -> (spotify: Bool, playing: Bool) {
+        if SpotifySessionStore.load() != nil, let state = try? await SpotifyAPI.playerState() {
+            if state.is_playing { return (true, true) }
+            let musicPlaying = await MainActor.run { MPMusicPlayerController.systemMusicPlayer.playbackState == .playing }
+            if musicPlaying { return (false, true) }
+            return (true, false)
+        }
+        let musicPlaying = await MainActor.run { MPMusicPlayerController.systemMusicPlayer.playbackState == .playing }
+        return (false, musicPlaying)
+    }
+}
+
+struct SmartPlayPauseIntent: AppIntent {
+    static let title: LocalizedStringResource = "SkyTify: пауза или старт"
+    static let description = IntentDescription("Ставит на паузу или продолжает то, что играет в Spotify или «Музыке».")
+
+    func perform() async throws -> some IntentResult {
+        let target = await SmartPlayer.pickSpotify()
+        if target.spotify {
+            try? await SpotifyAPI.send(target.playing ? .pause : .play)
+        } else {
+            await MainActor.run {
+                let player = MPMusicPlayerController.systemMusicPlayer
+                if target.playing { player.pause() } else { player.play() }
+            }
+        }
+        await settle(400)
+        return .result()
+    }
+}
+
+struct SmartNextIntent: AppIntent {
+    static let title: LocalizedStringResource = "SkyTify: следующий трек"
+    static let description = IntentDescription("Переключает на следующий трек в Spotify или «Музыке».")
+
+    func perform() async throws -> some IntentResult {
+        let target = await SmartPlayer.pickSpotify()
+        if target.spotify {
+            try? await SpotifyAPI.send(.next)
+        } else {
+            await MainActor.run { MPMusicPlayerController.systemMusicPlayer.skipToNextItem() }
+        }
+        await settle(400)
+        return .result()
+    }
+}

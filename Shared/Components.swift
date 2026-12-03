@@ -406,3 +406,23 @@ struct KnockoutCircle: View {
             .compositingGroup()
     }
 }
+
+/// Heart that adds the Spotify track to "Liked Songs" (or removes it).
+struct LikeButton: View {
+    let trackID: String
+    let isLiked: Bool
+    var size: CGFloat = 15
+    var tint: Color = .white
+
+    var body: some View {
+        Button(intent: ToggleLikeIntent(trackID: trackID, isLiked: isLiked)) {
+            Image(systemName: isLiked ? "heart.fill" : "heart")
+                .font(.system(size: size, weight: .semibold))
+                .foregroundStyle(isLiked ? Color(hex: 0xFB7185) : tint.opacity(0.8))
+                .frame(width: size * 2.4, height: size * 2.4)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .widgetAccentable(isLiked)
+    }
+}

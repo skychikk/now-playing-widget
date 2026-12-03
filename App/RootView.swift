@@ -11,12 +11,13 @@ final class NowPlayingStore: ObservableObject {
         result = await NowPlayingSource.current()
         let observation = result?.track.map { PlaybackObservation($0) }
         ListeningLog.shared.observe(observation?.isPlaying == true ? observation : nil)
+        LiveActivityManager.shared.update(with: result?.track)
     }
 }
 
 struct RootView: View {
     enum Tab: Hashable {
-        case widget, stats, top, history
+        case widget, player, stats, top, history
     }
 
     @EnvironmentObject private var spotify: SpotifyConnection
@@ -30,6 +31,9 @@ struct RootView: View {
             ContentView()
                 .tabItem { Label("Виджет", systemImage: "waveform") }
                 .tag(Tab.widget)
+            PlayerView()
+                .tabItem { Label("Плеер", systemImage: "play.circle.fill") }
+                .tag(Tab.player)
             StatsView()
                 .tabItem { Label("Статистика", systemImage: "chart.bar.xaxis") }
                 .tag(Tab.stats)

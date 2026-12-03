@@ -5,6 +5,12 @@ import WidgetKit
 struct NowPlayingWidgetBundle: WidgetBundle {
     var body: some Widget {
         NowPlayingWidget()
+        ListsWidget()
+        NowPlayingLiveActivity()
+        if #available(iOS 18.0, *) {
+            PlayPauseControl()
+            NextTrackControl()
+        }
     }
 }
 

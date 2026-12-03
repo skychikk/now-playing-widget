@@ -7,6 +7,7 @@ struct SkyTifyApp: App {
     @StateObject private var music = MusicAccess()
     @StateObject private var live = LiveUpdater()
     @StateObject private var store = NowPlayingStore()
+    @StateObject private var sleep = SleepTimer()
 
     var body: some Scene {
         WindowGroup {
@@ -15,6 +16,9 @@ struct SkyTifyApp: App {
                 .environmentObject(spotify)
                 .environmentObject(music)
                 .environmentObject(live)
+                .environmentObject(sleep)
+                .environmentObject(LiveActivityManager.shared)
+                .onAppear { sleep.live = live }
                 .preferredColorScheme(.dark)
                 .onOpenURL { url in spotify.handle(url) }
         }

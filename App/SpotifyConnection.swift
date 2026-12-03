@@ -48,6 +48,7 @@ final class SpotifyConnection: ObservableObject {
     }
 
     @Published private(set) var hasStatsAccess = false
+    @Published private(set) var hasLibraryAccess = false
 
     func reload() {
         var session = SpotifySessionStore.load()
@@ -62,6 +63,7 @@ final class SpotifyConnection: ObservableObject {
         isConnected = session != nil
         userName = session?.userName
         hasStatsAccess = session?.hasStatsAccess ?? false
+        hasLibraryAccess = session?.hasLibraryAccess ?? false
     }
 
     /// skytify://spotify/connect, opened by tapping the widget.

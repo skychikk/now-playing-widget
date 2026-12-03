@@ -8,6 +8,7 @@ struct ContentView: View {
     @EnvironmentObject private var spotify: SpotifyConnection
     @EnvironmentObject private var music: MusicAccess
     @EnvironmentObject private var live: LiveUpdater
+    @EnvironmentObject private var activities: LiveActivityManager
     @Environment(\.webAuthenticationSession) private var webAuth
 
     @EnvironmentObject private var store: NowPlayingStore
@@ -185,6 +186,18 @@ struct ContentView: View {
             .tint(.yellow)
             Text("Виджет меняет трек через пару секунд после переключения. SkyTify тихо работает в фоне: звук не играет и музыке не мешает, но батарея садится чуть быстрее.")
                 .cardText()
+            Divider().overlay(.white.opacity(0.15))
+            Toggle(isOn: $activities.isEnabled) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Экран блокировки и Dynamic Island").font(.subheadline.weight(.semibold))
+                    Text(activities.systemAllows
+                         ? "Плашка с треком и кнопками. Появляется, когда открываешь SkyTify во время музыки."
+                         : "Выключено в Настройках → SkyTify → Live Activity")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.6))
+                }
+            }
+            .tint(.yellow)
             if live.isEnabled {
                 if let lastChange = live.lastChange {
                     StatusRow(ok: true, text: "Последнее обновление: " + lastChange.formatted(date: .omitted, time: .standard))

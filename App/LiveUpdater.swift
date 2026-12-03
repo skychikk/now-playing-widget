@@ -12,8 +12,22 @@ final class LiveUpdater: ObservableObject {
     @Published var isEnabled: Bool {
         didSet {
             UserDefaults.standard.set(isEnabled, forKey: Self.enabledKey)
-            isEnabled ? start() : stop()
+            applyRunning()
         }
+    }
+
+    /// Other features (sleep timer) can keep the background watcher running.
+    private var holds = Set<String>()
+
+    func hold(_ reason: String, _ on: Bool) {
+        if on { holds.insert(reason) } else { holds.remove(reason) }
+        applyRunning()
+    }
+
+    private func applyRunning() {
+        let shouldRun = isEnabled || !holds.isEmpty
+        if shouldRun && loop == nil { start() }
+        if !shouldRun && loop != nil { stop() }
     }
     @Published private(set) var isRunning = false
     @Published private(set) var lastChange: Date?
@@ -130,6 +144,9 @@ final class LiveUpdater: ObservableObject {
             if lastSignature != nil {
                 WidgetCenter.shared.reloadAllTimelines()
                 lastChange = Date()
+                // Lock Screen / Dynamic Island follow the change too
+                let now = await NowPlayingSource.current()
+                LiveActivityManager.shared.update(with: now.track)
             }
             lastSignature = signature
         }

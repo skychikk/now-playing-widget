@@ -12,6 +12,7 @@ struct StatsView: View {
     @State private var customEnd = Date()
     @State private var shareImage: Image?
     @State private var showImporter = false
+    @State private var showWrapped = false
     @State private var isImporting = false
     @State private var importMessage: AppMessage?
     @Environment(\.displayScale) private var displayScale
@@ -33,7 +34,18 @@ struct StatsView: View {
                         emptyState
                     } else {
                         hero(stats)
+                        Button {
+                            showWrapped = true
+                        } label: {
+                            Label("Мой Wrapped за этот период", systemImage: "sparkles.rectangle.stack.fill")
+                                .fontWeight(.bold)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 6)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(Color(hex: 0xEC4899))
                         tiles(stats)
+                        DailyGoalCard(plays: log.allPlays)
                         if period == .today {
                             hoursChart(stats, title: "По часам")
                         } else {
@@ -45,8 +57,10 @@ struct StatsView: View {
                                    note: "По минутам прослушивания за выбранный период")
                         rankedCard(title: "Топ треков", symbol: "music.note", items: stats.topTracks, circle: false,
                                    note: "По числу прослушиваний за выбранный период")
+                        DiscoveriesCard(allPlays: log.allPlays, interval: interval)
                         shareButton
                     }
+                    AchievementsCard(plays: log.allPlays)
                     historyImportCard
                     Text("Статистика, история и «Сегодня» считаются из одного дневника SkyTify на этом iPhone: он пишет музыку, пока SkyTify открыт или включено «Мгновенное обновление», подтягивает последние 50 треков из Spotify и всю историю из загруженного файла. Вкладка «Топ» показывает данные самого Spotify и медиатеки «Музыки», поэтому там цифры другие.")
                         .font(.footnote)
@@ -71,6 +85,9 @@ struct StatsView: View {
         }
         .foregroundStyle(.white)
         .task { await importSpotify() }
+        .fullScreenCover(isPresented: $showWrapped) {
+            WrappedView(stats: stats, periodText: intervalText)
+        }
         .task(id: shareKey(stats)) { renderShareCard(stats) }
     }
 

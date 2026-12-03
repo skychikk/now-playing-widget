@@ -4,6 +4,7 @@ import WidgetKit
 struct NowPlayingEntryView: View {
     @Environment(\.widgetFamily) var family
     @Environment(\.colorScheme) var scheme
+    @Environment(\.showsWidgetContainerBackground) var showsBackground
     let entry: NowPlayingEntry
 
     var body: some View {
@@ -17,7 +18,10 @@ struct NowPlayingEntryView: View {
 
     @ViewBuilder
     private var content: some View {
-        if let track = entry.track, entry.design == .pulse,
+        if let track = entry.track, !showsBackground, family == .systemSmall {
+            // StandBy (iPhone on the charger, sideways): big and simple
+            StandByNowPlayingView(entry: entry, track: track)
+        } else if let track = entry.track, entry.design == .pulse,
            [.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge].contains(family) {
             switch family {
             case .systemSmall: PulseSmallView(entry: entry, track: track)
@@ -74,6 +78,30 @@ struct NowPlayingEntryView: View {
 }
 
 // MARK: - Home screen
+
+struct StandByNowPlayingView: View {
+    let entry: NowPlayingEntry
+    let track: TrackInfo
+
+    var body: some View {
+        VStack(spacing: 8) {
+            ArtworkView(image: track.artwork, palette: track.palette, size: 92, corner: 20)
+            VStack(spacing: 1) {
+                Text(track.title)
+                    .font(.system(size: 15, weight: .bold))
+                    .lineLimit(1)
+                Text(track.artist)
+                    .font(.system(size: 12, weight: .medium))
+                    .opacity(0.7)
+                    .lineLimit(1)
+            }
+            LiveProgressBar(track: track, date: entry.date, accent: track.palette.accent)
+                .frame(width: 110)
+        }
+        .foregroundStyle(.white)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
 
 struct SmallNowPlayingView: View {
     let entry: NowPlayingEntry
@@ -216,6 +244,10 @@ struct LargeNowPlayingView: View {
                             .foregroundStyle(.white.opacity(0.55))
                             .lineLimit(1)
                     }
+                }
+                Spacer(minLength: 0)
+                if custom.showControls, let id = track.trackID, let liked = track.isLiked {
+                    LikeButton(trackID: id, isLiked: liked)
                 }
             }
 

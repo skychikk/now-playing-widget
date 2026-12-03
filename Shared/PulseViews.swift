@@ -254,6 +254,9 @@ struct PulseLargeView: View {
                 }
                 Spacer(minLength: 4)
                 if track.source == .spotify && custom.showSource { SpotifyTag().widgetAccentable() }
+                if custom.showControls, let id = track.trackID, let liked = track.isLiked {
+                    LikeButton(trackID: id, isLiked: liked, tint: colors.text)
+                }
             }
 
             RingWaveView(

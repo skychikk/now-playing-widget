@@ -116,6 +116,11 @@ struct SpotifySession: Codable {
     /// Granted scopes (nil for logins made before 1.5).
     var scope: String?
 
+    var hasLibraryAccess: Bool {
+        let granted = Set((scope ?? "").split(separator: " ").map(String.init))
+        return SpotifyAPI.libraryScopes.allSatisfy(granted.contains)
+    }
+
     var hasStatsAccess: Bool {
         let granted = Set((scope ?? "").split(separator: " ").map(String.init))
         return SpotifyAPI.statsScopes.allSatisfy(granted.contains)

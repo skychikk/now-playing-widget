@@ -29,9 +29,11 @@ enum SpotifyError: LocalizedError {
 enum SpotifyAPI {
     static let redirectURI = "skytify-spotify://callback"
     static let callbackScheme = "skytify-spotify"
-    static let scopes = "user-read-playback-state user-modify-playback-state user-read-currently-playing user-top-read user-read-recently-played"
+    static let scopes = "user-read-playback-state user-modify-playback-state user-read-currently-playing user-top-read user-read-recently-played user-library-read user-library-modify"
     /// Scopes needed by the Top and History tabs (added in 1.5).
     static let statsScopes = ["user-top-read", "user-read-recently-played"]
+    /// Scopes for the "like" heart (added in 2.0).
+    static let libraryScopes = ["user-library-read", "user-library-modify"]
 
     // MARK: Tokens
 
@@ -227,7 +229,34 @@ enum SpotifyAPI {
         try await decodePage("/me/player/recently-played?limit=50", as: RecentPlay.self)
     }
 
+    // MARK: Library and queue
+
+    /// Is the track in "Liked Songs"?
+    static func isSaved(trackID: String) async throws -> Bool {
+        guard let data = try await request("GET", "/me/tracks/contains?ids=\(trackID)") else { return false }
+        return (try? JSONDecoder().decode([Bool].self, from: data))?.first ?? false
+    }
+
+    static func setSaved(_ saved: Bool, trackID: String) async throws {
+        _ = try await request(saved ? "PUT" : "DELETE", "/me/tracks?ids=\(trackID)")
+    }
+
+    private struct QueueResponse: Decodable {
+        let queue: [PlayerState.Item]
+    }
+
+    /// What plays next in Spotify.
+    static func queue() async throws -> [PlayerState.Item] {
+        guard let data = try await request("GET", "/me/player/queue") else { return [] }
+        do {
+            return try JSONDecoder().decode(QueueResponse.self, from: data).queue
+        } catch {
+            throw SpotifyError.badResponse
+        }
+    }
+
     enum Command {
+        case seek(Int)
         case play, pause, next, previous
         case shuffle(Bool)
         /// "off", "context" (whole album/playlist) or "track"
@@ -237,6 +266,7 @@ enum SpotifyAPI {
     /// Playback control. Spotify only allows it for Premium accounts.
     static func send(_ command: Command) async throws {
         switch command {
+        case .seek(let ms): _ = try await request("PUT", "/me/player/seek?position_ms=\(max(0, ms))")
         case .play: _ = try await request("PUT", "/me/player/play")
         case .pause: _ = try await request("PUT", "/me/player/pause")
         case .next: _ = try await request("POST", "/me/player/next")

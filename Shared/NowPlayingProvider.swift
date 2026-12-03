@@ -36,6 +36,9 @@ struct TrackInfo {
     let seed: UInt64
     var artworkURL: String? = nil
     var uri: String? = nil
+    /// Spotify track ID (for the heart) and whether it's in "Liked Songs".
+    var trackID: String? = nil
+    var isLiked: Bool? = nil
 
     var endDate: Date { startDate.addingTimeInterval(duration) }
 
@@ -233,6 +236,11 @@ enum SpotifyReader {
             artwork = UIImage(data: download.0)?.downscaled(maxSide: 320)
         }
 
+        var isLiked: Bool?
+        if let id = item.id, item.uri?.hasPrefix("spotify:track:") == true {
+            isLiked = try? await SpotifyAPI.isSaved(trackID: id)
+        }
+
         let seed = StableHash.of("\(title)|\(artist)")
         let repeatState: RepeatState
         switch state.repeat_state {
@@ -262,7 +270,9 @@ enum SpotifyReader {
             palette: artwork.flatMap { Palette(image: $0) } ?? Palette.preset(seed: seed),
             seed: seed,
             artworkURL: picked?.url,
-            uri: item.uri
+            uri: item.uri,
+            trackID: item.id,
+            isLiked: isLiked
         )
     }
 }
