@@ -253,15 +253,17 @@ struct LargeNowPlayingView: View {
                             .lineLimit(1)
                     }
                 }
-                Spacer(minLength: 0)
-                if custom.showControls, let id = track.trackID, let liked = track.isLiked {
-                    LikeButton(trackID: id, isLiked: liked)
-                }
             }
 
             HStack(spacing: 6) {
                 ForEach(Array(chips.enumerated()), id: \.offset) { _, chip in
                     InfoChip(text: chip.text, symbol: chip.symbol)
+                }
+                Spacer(minLength: 0)
+                // the heart lives here so the title keeps its full width
+                if custom.showControls, let id = track.trackID, let liked = track.isLiked {
+                    LikeButton(trackID: id, isLiked: liked, size: 14)
+                        .frame(height: 22)
                 }
             }
             .foregroundStyle(.white.opacity(0.9))
