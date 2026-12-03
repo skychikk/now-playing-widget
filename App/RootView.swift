@@ -41,7 +41,9 @@ struct RootView: View {
     @AppStorage("appTheme") private var themeRaw = AppTheme.neon.rawValue
 
     var body: some View {
-        if ScreenshotMode.screen == "gallery" {
+        if ScreenshotMode.screen == "lockscreen" {
+            LockScreenMockView()
+        } else if ScreenshotMode.screen == "gallery" {
             WidgetGalleryView(page: ScreenshotMode.page)
                 .task { await store.refresh() }
         } else {

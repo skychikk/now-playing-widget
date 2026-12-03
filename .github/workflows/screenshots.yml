@@ -66,6 +66,7 @@ jobs:
           shot 20-widgets-pulse -SKYTIFY_SCREEN gallery -SKYTIFY_PAGE 1
           shot 21-widgets-extra -SKYTIFY_SCREEN gallery -SKYTIFY_PAGE 2
           shot 22-lock-screen -SKYTIFY_SCREEN gallery -SKYTIFY_PAGE 3
+          shot 22b-lock-screen-full -SKYTIFY_SCREEN lockscreen
           # Real Live Activity: start it, then leave the app so the Dynamic Island shows
           xcrun simctl launch --terminate-running-process "$DEVICE" com.skychikk.skytify -SKYTIFY_DEMO 1 -SKYTIFY_ACTIVITY 1 -SKYTIFY_TAB player > /dev/null
           sleep 8

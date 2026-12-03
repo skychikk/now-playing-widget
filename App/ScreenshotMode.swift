@@ -257,3 +257,57 @@ struct WidgetGalleryView: View {
         }
     }
 }
+
+// MARK: - Lock Screen mock (simulator screenshots)
+
+/// The Lock Screen with SkyTify's widgets: the line above the clock, the
+/// row under it and the Live Activity at the bottom. Lock Screen widgets
+/// are drawn by iOS in one translucent color, imitated here.
+struct LockScreenMockView: View {
+    private var track: TrackInfo { ScreenshotMode.demoTrack() }
+
+    var body: some View {
+        let track = self.track
+        let entry = NowPlayingEntry(date: Date(), track: track, frame: 3, spotifyConnected: true, design: .cover)
+        let classic = NowPlayingEntry(date: Date(), track: track, frame: 3, spotifyConnected: true)
+        ZStack {
+            CoverWallpaper(track: track, withCover: false)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .ignoresSafeArea()
+
+            VStack(spacing: 0) {
+                // Inline widget: the line above the clock
+                Label("\(track.title) · \(track.artist)", systemImage: "music.note")
+                    .font(.system(size: 17, weight: .semibold))
+                    .lineLimit(1)
+                    .opacity(0.85)
+                    .padding(.top, 70)
+                Text("9:41")
+                    .font(.system(size: 104, weight: .semibold, design: .rounded))
+                    .padding(.top, -6)
+
+                // Widget row under the clock: two circles + one rectangle
+                HStack(spacing: 12) {
+                    CoverCircleView(entry: entry, track: track)
+                        .frame(width: 68, height: 68)
+                        .saturation(0)
+                    CircularNowPlayingView(entry: classic, track: track)
+                        .frame(width: 68, height: 68)
+                    RectangularNowPlayingView(entry: classic, track: track)
+                        .frame(width: 158, height: 68)
+                }
+                .opacity(0.9)
+                .padding(.top, 4)
+
+                Spacer()
+
+                LiveActivityLockView(state: NowPlayingAttributes.ContentState(track: track))
+                    .background(Color.black.opacity(0.55))
+                    .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 34)
+            }
+            .foregroundStyle(.white)
+        }
+    }
+}
