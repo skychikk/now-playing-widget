@@ -21,8 +21,11 @@ struct WaveformView: View {
     var accent2: Color? = nil
     /// Color of bars not played yet (white on dark, dark on light).
     var baseColor: Color = .white
+    @Environment(\.widgetCustom) private var custom
 
     var body: some View {
+        let mirrored = self.mirrored || custom.wave == .mirrored
+        let dots = custom.wave == .dots
         let levels = Waveform.animated(
             Waveform.levels(seed: seed, count: barCount),
             progress: progress, phase: phase ?? Double(frame), playing: isPlaying
@@ -40,12 +43,13 @@ struct WaveformView: View {
                 ForEach(0..<levels.count, id: \.self) { i in
                     let level = CGFloat(levels[i])
                     let style = barStyle(index: i, played: played)
+                    let dot = min(barWidth + gap * 0.8, barWidth * (0.45 + level))
                     VStack(spacing: 2) {
                         Capsule()
                             .fill(style)
-                            .frame(width: barWidth, height: max(barWidth, topHeight * level))
-                            .frame(height: topHeight, alignment: mirrored ? .bottom : .center)
-                        if mirrored {
+                            .frame(width: dots ? dot : barWidth, height: dots ? dot : max(barWidth, topHeight * level))
+                            .frame(height: topHeight, alignment: mirrored && !dots ? .bottom : .center)
+                        if mirrored && !dots {
                             Capsule()
                                 .fill(style)
                                 .opacity(0.28)
@@ -102,8 +106,10 @@ struct ArtworkView: View {
     let palette: Palette
     let size: CGFloat
     var corner: CGFloat = 14
+    @Environment(\.widgetCustom) private var custom
 
     var body: some View {
+        let corner = custom.cover == .circle ? size / 2 : self.corner
         ZStack {
             if let image {
                 Image(uiImage: image).resizable().clearModeArtwork().scaledToFill()
@@ -180,8 +186,17 @@ struct EqualizerBadge: View {
     let accent: Color
     var source: TrackSource = .appleMusic
     var compact = false
+    @Environment(\.widgetCustom) private var custom
 
     var body: some View {
+        if custom.showBadge {
+            badge
+        } else if source == .spotify && custom.showSource {
+            SpotifyTag().widgetAccentable()
+        }
+    }
+
+    private var badge: some View {
         HStack(spacing: 5) {
             HStack(alignment: .bottom, spacing: 1.5) {
                 ForEach(0..<4, id: \.self) { i in
@@ -191,14 +206,14 @@ struct EqualizerBadge: View {
             }
             .frame(height: 10, alignment: .bottom)
 
-            if !(compact && source == .spotify) {
-                Text(isPlaying ? "СЕЙЧАС ИГРАЕТ" : "НА ПАУЗЕ")
-                    .font(.system(size: 9, weight: .heavy, design: .rounded))
+            if !(compact && source == .spotify && custom.showSource) {
+                Text(custom.badgeLabel(isPlaying: isPlaying))
+                    .font(.system(size: 9, weight: .heavy))
                     .tracking(1.2)
                     .foregroundStyle(accent)
                     .lineLimit(1)
             }
-            if source == .spotify {
+            if source == .spotify && custom.showSource {
                 SpotifyTag().widgetAccentable()
             }
         }
@@ -211,14 +226,23 @@ struct SpotifyTag: View {
 
     var body: some View {
         Text("SPOTIFY")
-            .font(.system(size: 8, weight: .black, design: .rounded))
+            .font(.system(size: 8, weight: .black))
             .tracking(0.8)
-            .foregroundStyle(.black)
-            .padding(.horizontal, 5)
-            .padding(.vertical, 2)
-            .background(Capsule().fill(Self.green))
             .lineLimit(1)
             .fixedSize()
+            .padding(.horizontal, 5)
+            .padding(.vertical, 2)
+            .hidden()
+            .background(Capsule().fill(Self.green))
+            .overlay {
+                Text("SPOTIFY")
+                    .font(.system(size: 8, weight: .black))
+                    .tracking(0.8)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .blendMode(.destinationOut)
+            }
+            .compositingGroup()
     }
 }
 
@@ -229,7 +253,7 @@ struct InfoChip: View {
     var body: some View {
         HStack(spacing: 4) {
             Image(systemName: symbol).font(.system(size: 9, weight: .bold))
-            Text(text).font(.system(size: 10, weight: .semibold, design: .rounded)).lineLimit(1)
+            Text(text).font(.system(size: 10, weight: .semibold)).lineLimit(1)
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
@@ -313,16 +337,18 @@ struct ControlButton<Intent: AppIntent>: View {
 
     var body: some View {
         Button(intent: intent) {
-            Image(systemName: symbol)
-                .font(.system(size: size, weight: .bold))
-                .foregroundStyle(filled ? Color.black : tint)
-                .frame(width: size * 2.1, height: size * 2.1)
-                .background {
-                    if filled {
-                        Circle().fill(Color.white).shadow(color: .black.opacity(0.3), radius: 6, y: 3)
-                    }
+            Group {
+                if filled {
+                    KnockoutCircle(symbol: symbol, iconSize: size, fill: .white)
+                        .shadow(color: .black.opacity(0.3), radius: 6, y: 3)
+                } else {
+                    Image(systemName: symbol)
+                        .font(.system(size: size, weight: .bold))
+                        .foregroundStyle(tint)
                 }
-                .contentShape(Circle())
+            }
+            .frame(width: size * 2.1, height: size * 2.1)
+            .contentShape(Circle())
         }
         .buttonStyle(.plain)
     }
@@ -358,5 +384,25 @@ struct ArtworkBackground: View {
             RadialGradient(colors: [palette.accent.opacity(0.35), .clear], center: .topTrailing, startRadius: 0, endRadius: 240)
             LinearGradient(colors: [.black.opacity(0.05), .black.opacity(0.5)], startPoint: .top, endPoint: .bottom)
         }
+    }
+}
+
+/// A filled circle with the icon cut out of it. Unlike a dark icon on a
+/// light circle, it stays readable when iOS paints the whole widget in a
+/// single color (tinted and clear Home Screen icons).
+struct KnockoutCircle: View {
+    let symbol: String
+    let iconSize: CGFloat
+    var fill: Color = .white
+
+    var body: some View {
+        Circle()
+            .fill(fill)
+            .overlay {
+                Image(systemName: symbol)
+                    .font(.system(size: iconSize, weight: .bold))
+                    .blendMode(.destinationOut)
+            }
+            .compositingGroup()
     }
 }

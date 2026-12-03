@@ -129,6 +129,7 @@ struct ContentView: View {
             TimelineView(.periodic(from: .now, by: NowPlayingProvider.step)) { context in
                 widgetPreview(at: context.date)
             }
+            .fontDesign(.rounded)
             .frame(width: previewSize.size.width, height: previewSize.size.height)
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             .shadow(color: .black.opacity(0.4), radius: 20, y: 10)

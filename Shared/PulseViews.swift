@@ -158,6 +158,7 @@ struct PulseMediumView: View {
     var phase: Double? = nil
     var level: Double = 1
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.widgetCustom) private var custom
 
     var body: some View {
         let colors = PulseColors.forScheme(scheme)
@@ -173,20 +174,34 @@ struct PulseMediumView: View {
                     .font(.system(size: 13))
                     .foregroundStyle(colors.text2)
                     .lineLimit(1)
-                WaveformView(seed: track.seed, barCount: 32, progress: entry.progress, frame: entry.frame,
-                             isPlaying: track.isPlaying, accent: track.palette.accent,
-                             phase: phase, level: level, accent2: track.palette.accent2, baseColor: colors.barBase)
-                    .frame(height: 28)
-                    .padding(.top, 6)
+                if custom.wave != .hidden {
+                    WaveformView(seed: track.seed, barCount: 32, progress: entry.progress, frame: entry.frame,
+                                 isPlaying: track.isPlaying, accent: track.palette.accent,
+                                 phase: phase, level: level, accent2: track.palette.accent2, baseColor: colors.barBase)
+                        .frame(height: 28)
+                        .padding(.top, 6)
+                }
                 LiveProgressBar(track: track, date: entry.date, accent: track.palette.accent)
                     .padding(.top, 6)
+                if custom.showTime {
+                    HStack {
+                        ElapsedText(track: track, date: entry.date)
+                        Spacer()
+                        RemainingText(track: track, date: entry.date)
+                    }
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(colors.text2)
+                    .padding(.top, 3)
+                }
                 Spacer(minLength: 0)
-                HStack(spacing: 0) {
-                    ControlButton(intent: PreviousTrackIntent(source: track.source), symbol: "backward.fill", size: 13, tint: colors.text)
-                    Spacer(minLength: 0)
-                    PulsePlayButton(track: track, diameter: 38, colors: colors)
-                    Spacer(minLength: 0)
-                    ControlButton(intent: NextTrackIntent(source: track.source), symbol: "forward.fill", size: 13, tint: colors.text)
+                if custom.showControls {
+                    HStack(spacing: 0) {
+                        ControlButton(intent: PreviousTrackIntent(source: track.source), symbol: "backward.fill", size: 13, tint: colors.text)
+                        Spacer(minLength: 0)
+                        PulsePlayButton(track: track, diameter: 38, colors: colors)
+                        Spacer(minLength: 0)
+                        ControlButton(intent: NextTrackIntent(source: track.source), symbol: "forward.fill", size: 13, tint: colors.text)
+                    }
                 }
             }
         }
@@ -202,11 +217,9 @@ struct PulsePlayButton: View {
 
     var body: some View {
         Button(intent: TogglePlaybackIntent(source: track.source, isPlaying: track.isPlaying)) {
-            Image(systemName: track.isPlaying ? "pause.fill" : "play.fill")
-                .font(.system(size: diameter * 0.38, weight: .bold))
-                .foregroundStyle(colors.buttonIcon)
+            KnockoutCircle(symbol: track.isPlaying ? "pause.fill" : "play.fill", iconSize: diameter * 0.38, fill: colors.button)
                 .frame(width: diameter, height: diameter)
-                .background(Circle().fill(colors.button).shadow(color: .black.opacity(0.3), radius: 6, y: 3))
+                .shadow(color: .black.opacity(0.3), radius: 6, y: 3)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -222,6 +235,7 @@ struct PulseLargeView: View {
     var phase: Double? = nil
     var level: Double = 1
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.widgetCustom) private var custom
 
     var body: some View {
         let colors = PulseColors.forScheme(scheme)
@@ -239,11 +253,11 @@ struct PulseLargeView: View {
                         .lineLimit(1)
                 }
                 Spacer(minLength: 4)
-                if track.source == .spotify { SpotifyTag().widgetAccentable() }
+                if track.source == .spotify && custom.showSource { SpotifyTag().widgetAccentable() }
             }
 
             RingWaveView(
-                levels: pulseLevels(track, count: 48, progress: entry.progress, frame: entry.frame, phase: phase, level: level),
+                levels: custom.wave == .hidden ? [] : pulseLevels(track, count: 48, progress: entry.progress, frame: entry.frame, phase: phase, level: level),
                 progress: entry.progress,
                 colorA: accent,
                 colorB: track.palette.accent2,
@@ -256,18 +270,21 @@ struct PulseLargeView: View {
             .padding(.vertical, 4)
 
             LiveProgressBar(track: track, date: entry.date, accent: accent)
-            HStack {
-                HStack(spacing: 0) {
-                    ElapsedText(track: track, date: entry.date)
-                    Text(" / \(TimeFormat.clock(track.duration))")
+            if custom.showTime {
+                HStack {
+                    HStack(spacing: 0) {
+                        ElapsedText(track: track, date: entry.date)
+                        Text(" / \(TimeFormat.clock(track.duration))")
+                    }
+                    Spacer()
+                    RemainingText(track: track, date: entry.date)
                 }
-                Spacer()
-                RemainingText(track: track, date: entry.date)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(colors.text2)
+                .padding(.top, 5)
             }
-            .font(.system(size: 12, weight: .semibold, design: .rounded))
-            .foregroundStyle(colors.text2)
-            .padding(.top, 5)
 
+            if custom.showControls {
             HStack(spacing: 0) {
                 ControlButton(intent: ToggleShuffleIntent(source: track.source, isOn: track.shuffleOn), symbol: "shuffle",
                               size: 13, tint: track.shuffleOn ? colors.text : colors.text2)
@@ -282,6 +299,7 @@ struct PulseLargeView: View {
                               size: 13, tint: track.repeatOn ? colors.text : colors.text2)
             }
             .padding(.top, 4)
+            }
         }
         .foregroundStyle(colors.text)
         .padding(18)
@@ -298,11 +316,13 @@ struct RingWaveView: View {
     let artwork: UIImage?
     let palette: Palette
     let breath: CGFloat
+    @Environment(\.widgetCustom) private var custom
 
     var body: some View {
         GeometryReader { geo in
             let size = min(geo.size.width, geo.size.height)
-            let coverSize = size * 0.5
+            let dots = custom.wave == .dots
+            let coverSize = size * (levels.isEmpty ? 0.86 : 0.5)
             let inner = coverSize / 2 + 7
             let avail = max(6, size / 2 - inner - 2)
             let base = inner + avail / 2
@@ -313,12 +333,13 @@ struct RingWaveView: View {
                 ForEach(0..<levels.count, id: \.self) { i in
                     let length = barW * 0.6 + levels[i] * (avail - barW)
                     let played = Double(i) / Double(n) < progress
+                    let dotSize = barW * (0.7 + levels[i] * 0.8)
                     Capsule()
                         .fill(played
                               ? AnyShapeStyle(LinearGradient(colors: [colorA, colorB], startPoint: .top, endPoint: .bottom))
                               : AnyShapeStyle(baseColor.opacity(0.26)))
-                        .frame(width: barW, height: length)
-                        .position(x: size / 2, y: size / 2 - base)
+                        .frame(width: dots ? dotSize : barW, height: dots ? dotSize : length)
+                        .position(x: size / 2, y: size / 2 - (dots ? inner + dotSize / 2 + levels[i] * (avail - dotSize) : base))
                         .frame(width: size, height: size)
                         .rotationEffect(.degrees(Double(i) / Double(n) * 360))
                         .widgetAccentable(played)

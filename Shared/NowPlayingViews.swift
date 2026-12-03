@@ -3,10 +3,15 @@ import WidgetKit
 
 struct NowPlayingEntryView: View {
     @Environment(\.widgetFamily) var family
+    @Environment(\.colorScheme) var scheme
     let entry: NowPlayingEntry
 
     var body: some View {
         content
+            // dark backgrounds need light text, whatever the system appearance
+            .environment(\.colorScheme, entry.custom.background == .cover ? scheme : .dark)
+            .environment(\.widgetCustom, entry.custom)
+            .fontDesign(entry.custom.fontDesign(for: entry.design))
             .containerBackground(for: .widget) { background }
     }
 
@@ -33,16 +38,36 @@ struct NowPlayingEntryView: View {
         }
     }
 
+    private var bgPalette: Palette { entry.track?.palette ?? .idle }
+
     @ViewBuilder
     private var background: some View {
         switch family {
         case .accessoryCircular: AccessoryWidgetBackground()
         case .accessoryRectangular, .accessoryInline: Color.clear
         default:
-            if entry.design == .pulse, entry.track != nil {
-                PulseBackground(artwork: entry.track?.artwork, palette: entry.track?.palette ?? .idle)
-            } else {
-                ArtworkBackground(artwork: entry.track?.artwork, palette: entry.track?.palette ?? .idle)
+            switch entry.custom.background {
+            case .gradient:
+                ZStack {
+                    LinearGradient(colors: [bgPalette.accent, bgPalette.accent2], startPoint: .topLeading, endPoint: .bottomTrailing)
+                    Color.black.opacity(0.4)
+                }
+            case .dark:
+                ZStack {
+                    Color(hex: 0x14142A)
+                    RadialGradient(colors: [bgPalette.accent.opacity(0.3), .clear], center: .topLeading, startRadius: 0, endRadius: 260)
+                }
+            case .black:
+                ZStack {
+                    Color.black
+                    RadialGradient(colors: [bgPalette.accent.opacity(0.18), .clear], center: .topLeading, startRadius: 0, endRadius: 240)
+                }
+            case .cover:
+                if entry.design == .pulse, entry.track != nil {
+                    PulseBackground(artwork: entry.track?.artwork, palette: bgPalette)
+                } else {
+                    ArtworkBackground(artwork: entry.track?.artwork, palette: bgPalette)
+                }
             }
         }
     }
@@ -53,29 +78,37 @@ struct NowPlayingEntryView: View {
 struct SmallNowPlayingView: View {
     let entry: NowPlayingEntry
     let track: TrackInfo
+    @Environment(\.widgetCustom) private var custom
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top) {
                 ArtworkView(image: track.artwork, palette: track.palette, size: 50, corner: 12)
                 Spacer(minLength: 4)
-                PlayPauseButton(source: track.source, isPlaying: track.isPlaying, size: 13)
+                if custom.showControls {
+                    PlayPauseButton(source: track.source, isPlaying: track.isPlaying, size: 13)
+                }
             }
             Spacer(minLength: 4)
             EqualizerBadge(frame: entry.frame, isPlaying: track.isPlaying, accent: track.palette.accent,
                            source: track.source, compact: true)
             Text(track.title)
-                .font(.system(size: 15, weight: .bold, design: .rounded))
+                .font(.system(size: 15, weight: .bold))
                 .lineLimit(1)
                 .padding(.top, 3)
             Text(track.artist)
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(.white.opacity(0.7))
                 .lineLimit(1)
-            WaveformView(seed: track.seed, barCount: 20, progress: entry.progress, frame: entry.frame,
-                         isPlaying: track.isPlaying, accent: track.palette.accent)
-                .frame(height: 18)
-                .padding(.top, 6)
+            if custom.wave != .hidden {
+                WaveformView(seed: track.seed, barCount: 20, progress: entry.progress, frame: entry.frame,
+                             isPlaying: track.isPlaying, accent: track.palette.accent)
+                    .frame(height: 18)
+                    .padding(.top, 6)
+            } else {
+                LiveProgressBar(track: track, date: entry.date, accent: track.palette.accent)
+                    .padding(.top, 8)
+            }
         }
         .foregroundStyle(.white)
         .padding(14)
@@ -85,6 +118,7 @@ struct SmallNowPlayingView: View {
 struct MediumNowPlayingView: View {
     let entry: NowPlayingEntry
     let track: TrackInfo
+    @Environment(\.widgetCustom) private var custom
 
     var body: some View {
         HStack(spacing: 14) {
@@ -94,7 +128,7 @@ struct MediumNowPlayingView: View {
                 EqualizerBadge(frame: entry.frame, isPlaying: track.isPlaying, accent: track.palette.accent,
                                source: track.source)
                 Text(track.title)
-                    .font(.system(size: 17, weight: .bold, design: .rounded))
+                    .font(.system(size: 17, weight: .bold))
                     .lineLimit(1)
                     .padding(.top, 4)
                 Text(track.artist)
@@ -102,21 +136,32 @@ struct MediumNowPlayingView: View {
                     .foregroundStyle(.white.opacity(0.7))
                     .lineLimit(1)
                 Spacer(minLength: 4)
-                WaveformView(seed: track.seed, barCount: 30, progress: entry.progress, frame: entry.frame,
-                             isPlaying: track.isPlaying, accent: track.palette.accent)
-                    .frame(height: 28)
-                HStack(spacing: 0) {
-                    ElapsedText(track: track, date: entry.date)
-                        .frame(width: 34, alignment: .leading)
-                    Spacer(minLength: 0)
-                    ControlButton(intent: PreviousTrackIntent(source: track.source), symbol: "backward.fill", size: 12)
-                    PlayPauseButton(source: track.source, isPlaying: track.isPlaying, size: 13)
-                    ControlButton(intent: NextTrackIntent(source: track.source), symbol: "forward.fill", size: 12)
-                    Spacer(minLength: 0)
-                    RemainingText(track: track, date: entry.date)
-                        .frame(width: 38, alignment: .trailing)
+                if custom.wave != .hidden {
+                    WaveformView(seed: track.seed, barCount: 30, progress: entry.progress, frame: entry.frame,
+                                 isPlaying: track.isPlaying, accent: track.palette.accent)
+                        .frame(height: 28)
+                } else {
+                    LiveProgressBar(track: track, date: entry.date, accent: track.palette.accent)
+                        .padding(.bottom, 6)
                 }
-                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                HStack(spacing: 0) {
+                    if custom.showTime {
+                        ElapsedText(track: track, date: entry.date)
+                            .frame(width: 34, alignment: .leading)
+                    }
+                    Spacer(minLength: 0)
+                    if custom.showControls {
+                        ControlButton(intent: PreviousTrackIntent(source: track.source), symbol: "backward.fill", size: 12)
+                        PlayPauseButton(source: track.source, isPlaying: track.isPlaying, size: 13)
+                        ControlButton(intent: NextTrackIntent(source: track.source), symbol: "forward.fill", size: 12)
+                    }
+                    Spacer(minLength: 0)
+                    if custom.showTime {
+                        RemainingText(track: track, date: entry.date)
+                            .frame(width: 38, alignment: .trailing)
+                    }
+                }
+                .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.75))
                 .padding(.top, 4)
             }
@@ -129,6 +174,7 @@ struct MediumNowPlayingView: View {
 struct LargeNowPlayingView: View {
     let entry: NowPlayingEntry
     let track: TrackInfo
+    @Environment(\.widgetCustom) private var custom
 
     private var chips: [(text: String, symbol: String)] {
         var result: [(text: String, symbol: String)] = []
@@ -157,7 +203,7 @@ struct LargeNowPlayingView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     EqualizerBadge(frame: entry.frame, isPlaying: track.isPlaying, accent: accent, source: track.source)
                     Text(track.title)
-                        .font(.system(size: 20, weight: .heavy, design: .rounded))
+                        .font(.system(size: 20, weight: .heavy))
                         .lineLimit(2)
                         .minimumScaleFactor(0.8)
                     Text(track.artist)
@@ -183,22 +229,27 @@ struct LargeNowPlayingView: View {
 
             Spacer(minLength: 6)
 
-            WaveformView(seed: track.seed, barCount: 42, progress: entry.progress, frame: entry.frame,
-                         isPlaying: track.isPlaying, accent: accent, mirrored: true)
-                .frame(height: 70)
+            if custom.wave != .hidden {
+                WaveformView(seed: track.seed, barCount: 42, progress: entry.progress, frame: entry.frame,
+                             isPlaying: track.isPlaying, accent: accent, mirrored: true)
+                    .frame(height: 70)
+            }
 
             LiveProgressBar(track: track, date: entry.date, accent: accent)
                 .padding(.top, 6)
 
-            HStack {
-                ElapsedText(track: track, date: entry.date)
-                Spacer()
-                RemainingText(track: track, date: entry.date)
-            }
-            .font(.system(size: 11, weight: .semibold, design: .rounded))
+            if custom.showTime {
+                HStack {
+                    ElapsedText(track: track, date: entry.date)
+                    Spacer()
+                    RemainingText(track: track, date: entry.date)
+                }
+            .font(.system(size: 11, weight: .semibold))
             .foregroundStyle(.white.opacity(0.7))
             .padding(.top, 3)
+            }
 
+            if custom.showControls {
             HStack {
                 ControlButton(intent: ToggleShuffleIntent(source: track.source, isOn: track.shuffleOn), symbol: "shuffle", size: 13,
                               tint: track.shuffleOn ? accent : .white.opacity(0.5))
@@ -213,6 +264,7 @@ struct LargeNowPlayingView: View {
                               tint: track.repeatOn ? accent : .white.opacity(0.5))
             }
             .padding(.top, 2)
+            }
         }
         .foregroundStyle(.white)
         .padding(18)
@@ -231,7 +283,7 @@ struct RectangularNowPlayingView: View {
                 Image(systemName: track.isPlaying ? "waveform" : "pause.fill")
                     .font(.system(size: 11, weight: .bold))
                 Text(track.title)
-                    .font(.system(size: 14, weight: .bold, design: .rounded))
+                    .font(.system(size: 14, weight: .bold))
                     .lineLimit(1)
             }
             .widgetAccentable()
@@ -314,7 +366,7 @@ struct IdleView: View {
                 }
                 Spacer(minLength: 0)
                 Text("Тишина в эфире")
-                    .font(.system(size: family == .systemSmall ? 15 : 18, weight: .bold, design: .rounded))
+                    .font(.system(size: family == .systemSmall ? 15 : 18, weight: .bold))
                 Text(hint)
                     .font(.system(size: family == .systemSmall ? 11 : 12, weight: .medium))
                     .foregroundStyle(.white.opacity(0.65))

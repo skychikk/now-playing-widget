@@ -31,7 +31,7 @@ struct TrackInfo {
     let shuffleOn: Bool
     let repeatState: RepeatState
     let artwork: UIImage?
-    let palette: Palette
+    var palette: Palette
     /// Stable per-track seed: the same song always gets the same waveform.
     let seed: UInt64
     var artworkURL: String? = nil
@@ -67,12 +67,13 @@ struct TrackInfo {
 
 struct NowPlayingEntry: TimelineEntry {
     let date: Date
-    let track: TrackInfo?
+    var track: TrackInfo?
     /// Animation frame: drives the bouncing bars, equalizer and vinyl spin.
     let frame: Int
     var spotifyConnected = false
     var spotifyError: String? = nil
     var design: WidgetDesign = .classic
+    var custom = WidgetCustomization()
 
     var progress: Double { track?.progress(at: date) ?? 0 }
 }
@@ -87,25 +88,19 @@ struct NowPlayingProvider: AppIntentTimelineProvider {
 
     func snapshot(for configuration: SkyTifyWidgetConfig, in context: Context) async -> NowPlayingEntry {
         if context.isPreview {
-            return NowPlayingEntry(date: Date(), track: .sample, frame: 0)
+            return configuration.styled(NowPlayingEntry(date: Date(), track: .sample, frame: 0))
         }
         SpotifySessionStore.adoptWidgetKey(configuration.spotifyKey)
         let now = await NowPlayingSource.current()
-        return NowPlayingEntry(date: Date(), track: now.track ?? .sample, frame: 0,
-                               spotifyConnected: now.spotifyConnected)
+        return configuration.styled(NowPlayingEntry(date: Date(), track: now.track ?? .sample, frame: 0,
+                                                          spotifyConnected: now.spotifyConnected))
     }
 
     func timeline(for configuration: SkyTifyWidgetConfig, in context: Context) async -> Timeline<NowPlayingEntry> {
         SpotifySessionStore.adoptWidgetKey(configuration.spotifyKey)
         let now = await NowPlayingSource.current()
-        let design = configuration.style.resolved
         let timeline = Self.timeline(for: now, at: Date())
-        let entries = timeline.entries.map { entry -> NowPlayingEntry in
-            var styled = entry
-            styled.design = design
-            return styled
-        }
-        return Timeline(entries: entries, policy: timeline.policy)
+        return Timeline(entries: timeline.entries.map { configuration.styled($0) }, policy: timeline.policy)
     }
 
     static func timeline(for now: NowPlayingSource.Result, at date: Date) -> Timeline<NowPlayingEntry> {

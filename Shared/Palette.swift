@@ -17,6 +17,13 @@ struct Palette {
         self.accent2 = Color(uiColor: accent2 ?? top.vivid())
     }
 
+    init(colors top: Color, bottom: Color, accent: Color, accent2: Color) {
+        self.top = top
+        self.bottom = bottom
+        self.accent = accent
+        self.accent2 = accent2
+    }
+
     init?(image: UIImage) {
         guard
             let upper = image.averageColor(inUnitRect: CGRect(x: 0, y: 0, width: 1, height: 0.5)),

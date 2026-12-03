@@ -30,6 +30,7 @@ struct PulseStudioView: View {
     @AppStorage("pulse.tintFromCover") private var tintFromCover = true
     @AppStorage("pulse.tintHex") private var tintHex = 0xA78BFA
     @State private var design: WidgetDesign = WidgetSettings.design
+    @State private var custom = WidgetCustomization()
 
     // Preview playback (only animates the preview)
     @State private var useDemo = false
@@ -55,6 +56,7 @@ struct PulseStudioView: View {
             }
             playerCard
             looksCard
+            customizeCard
             applyCard
         }
     }
@@ -104,8 +106,14 @@ struct PulseStudioView: View {
     }
 
     private func currentTrack(at date: Date) -> TrackInfo {
-        if !showsDemo, let realTrack { return realTrack }
-        return DemoTrack.all[demoIndex].track(elapsed: demoElapsed(at: date), playing: playing, now: date)
+        var track: TrackInfo
+        if !showsDemo, let realTrack {
+            track = realTrack
+        } else {
+            track = DemoTrack.all[demoIndex].track(elapsed: demoElapsed(at: date), playing: playing, now: date)
+        }
+        track.palette = custom.apply(to: track.palette)
+        return track
     }
 
     // MARK: Home screen preview
@@ -153,7 +161,9 @@ struct PulseStudioView: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: 36, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 36, style: .continuous).strokeBorder(.white.opacity(0.12), lineWidth: 1))
-        .environment(\.colorScheme, light ? .light : .dark)
+        .environment(\.colorScheme, light && custom.background == .cover ? .light : .dark)
+        .environment(\.widgetCustom, custom)
+        .fontDesign(custom.fontDesign(for: .pulse))
         .allowsHitTesting(false)
     }
 
@@ -175,7 +185,7 @@ struct PulseStudioView: View {
                 LinearGradient(colors: [.white.opacity(light ? 0.4 : 0.16), .white.opacity(light ? 0.18 : 0.03)],
                                startPoint: .topLeading, endPoint: .bottomTrailing)
             } else if !small {
-                PulseBackground(artwork: track.artwork, palette: track.palette)
+                studioBackground(track)
             }
             content()
                 .saturation(look == .clear ? 0 : 1)
@@ -379,6 +389,64 @@ struct PulseStudioView: View {
         return AnyShapeStyle(LinearGradient(colors: [c[0], c[1], c[2]], startPoint: .topLeading, endPoint: .bottomTrailing))
     }
 
+    @ViewBuilder
+    private func studioBackground(_ track: TrackInfo) -> some View {
+        switch custom.background {
+        case .cover:
+            PulseBackground(artwork: track.artwork, palette: track.palette)
+        case .gradient:
+            ZStack {
+                LinearGradient(colors: [track.palette.accent, track.palette.accent2], startPoint: .topLeading, endPoint: .bottomTrailing)
+                Color.black.opacity(0.4)
+            }
+        case .dark:
+            ZStack {
+                Color(hex: 0x14142A)
+                RadialGradient(colors: [track.palette.accent.opacity(0.3), .clear], center: .topLeading, startRadius: 0, endRadius: 260)
+            }
+        case .black:
+            ZStack {
+                Color.black
+                RadialGradient(colors: [track.palette.accent.opacity(0.18), .clear], center: .topLeading, startRadius: 0, endRadius: 240)
+            }
+        }
+    }
+
+    /// The same options as the widget's "Изменить виджет", to try them here.
+    private var customizeCard: some View {
+        Card(title: "Настройка виджета", symbol: "slider.horizontal.3", tint: Color(hex: 0x38BDF8)) {
+            Text("Попробуй здесь, а потом выставь то же самое у виджета: зажми его → «Изменить виджет».")
+                .cardText()
+            OptionPicker(title: "Волна", selection: $custom.wave, options: WaveStyle.allCases) {
+                WaveStyle.caseDisplayRepresentations[$0]?.title
+            }
+            OptionPicker(title: "Цвет", selection: $custom.accent, options: AccentChoice.allCases) {
+                AccentChoice.caseDisplayRepresentations[$0]?.title
+            }
+            OptionPicker(title: "Фон", selection: $custom.background, options: BackgroundChoice.allCases) {
+                BackgroundChoice.caseDisplayRepresentations[$0]?.title
+            }
+            OptionPicker(title: "Обложка", selection: $custom.cover, options: CoverShape.allCases) {
+                CoverShape.caseDisplayRepresentations[$0]?.title
+            }
+            OptionPicker(title: "Шрифт", selection: $custom.font, options: FontChoice.allCases) {
+                FontChoice.caseDisplayRepresentations[$0]?.title
+            }
+            Toggle("Кнопки управления", isOn: $custom.showControls.animation())
+            Toggle("Время трека", isOn: $custom.showTime.animation())
+            Toggle("Бейдж «Сейчас играет»", isOn: $custom.showBadge.animation())
+            Toggle("Метка Spotify", isOn: $custom.showSource.animation())
+            TextField("Свой текст бейджа", text: Binding(
+                get: { custom.badgeText ?? "" },
+                set: { custom.badgeText = $0.isEmpty ? nil : $0 }
+            ))
+            .textInputAutocapitalization(.characters)
+            .padding(12)
+            .background(RoundedRectangle(cornerRadius: 12).fill(.black.opacity(0.3)))
+        }
+        .tint(Color(hex: 0x38BDF8))
+    }
+
     private var applyCard: some View {
         Card(title: "Стиль настоящего виджета", symbol: "rectangle.3.group.fill", tint: Color(hex: 0xF472B6)) {
             Picker("Стиль", selection: $design) {
@@ -562,6 +630,27 @@ enum DemoArt {
                 UIBezierPath(roundedRect: CGRect(x: 108, y: 240, width: 84, height: 5), cornerRadius: 2.5).fill()
                 UIBezierPath(roundedRect: CGRect(x: 129, y: 255, width: 42, height: 5), cornerRadius: 2.5).fill()
             }
+        }
+    }
+}
+
+/// A labelled menu picker for one widget option.
+private struct OptionPicker<Value: Hashable>: View {
+    let title: String
+    @Binding var selection: Value
+    let options: [Value]
+    let label: (Value) -> LocalizedStringResource?
+
+    var body: some View {
+        HStack {
+            Text(title).font(.subheadline.weight(.semibold))
+            Spacer()
+            Picker(title, selection: $selection.animation(.easeInOut(duration: 0.3))) {
+                ForEach(options, id: \.self) { option in
+                    Text(label(option) ?? "—").tag(option)
+                }
+            }
+            .pickerStyle(.menu)
         }
     }
 }
