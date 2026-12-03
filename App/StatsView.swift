@@ -61,6 +61,8 @@ struct StatsView: View {
                         shareButton
                     }
                     AchievementsCard(plays: log.allPlays)
+                    TimeMachineCard(plays: log.allPlays)
+                    WeeklyReportCard()
                     historyImportCard
                     Text("Статистика, история и «Сегодня» считаются из одного дневника SkyTify на этом iPhone: он пишет музыку, пока SkyTify открыт или включено «Мгновенное обновление», подтягивает последние 50 треков из Spotify и всю историю из загруженного файла. Вкладка «Топ» показывает данные самого Spotify и медиатеки «Музыки», поэтому там цифры другие.")
                         .font(.footnote)

@@ -3,6 +3,7 @@ import SwiftUI
 struct HistoryView: View {
     @EnvironmentObject private var spotify: SpotifyConnection
     @ObservedObject private var log = ListeningLog.shared
+    @ObservedObject private var notes = NotesStore.shared
     @State private var confirmClear = false
     @State private var search = ""
     @Environment(\.openURL) private var openURL
@@ -12,6 +13,7 @@ struct HistoryView: View {
         guard !query.isEmpty else { return log.allPlays }
         return log.allPlays.filter {
             $0.title.localizedCaseInsensitiveContains(query) || $0.artist.localizedCaseInsensitiveContains(query)
+                || notes.note(title: $0.title, artist: $0.artist)?.matches(query) == true
         }
     }
 
@@ -70,7 +72,7 @@ struct HistoryView: View {
             .scrollContentBackground(.hidden)
             .background(AppBackground())
             .navigationTitle("История")
-            .searchable(text: $search, prompt: "Трек или артист")
+            .searchable(text: $search, prompt: "Трек, артист или заметка")
             .refreshable { await importSpotify() }
             .toolbar {
                 if !log.allPlays.isEmpty {
@@ -119,6 +121,12 @@ private struct HistoryRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(play.title).font(.subheadline.weight(.semibold)).lineLimit(1)
                 Text(play.artist).font(.caption).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+                if let note = NotesStore.shared.note(title: play.title, artist: play.artist) {
+                    Text(([note.tags.joined(separator: " ")] + (note.text.isEmpty ? [] : ["📝 " + note.text])).joined(separator: " · "))
+                        .font(.caption2)
+                        .foregroundStyle(.white.opacity(0.75))
+                        .lineLimit(1)
+                }
             }
             Spacer(minLength: 4)
             VStack(alignment: .trailing, spacing: 2) {

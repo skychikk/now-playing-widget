@@ -25,6 +25,7 @@ struct RootView: View {
     @EnvironmentObject private var store: NowPlayingStore
     @Environment(\.scenePhase) private var scenePhase
     @State private var tab: Tab = .widget
+    @AppStorage("appTheme") private var themeRaw = AppTheme.neon.rawValue
 
     var body: some View {
         TabView(selection: $tab) {
@@ -44,7 +45,7 @@ struct RootView: View {
                 .tabItem { Label("История", systemImage: "clock.arrow.circlepath") }
                 .tag(Tab.history)
         }
-        .tint(.white)
+        .tint((AppTheme(rawValue: themeRaw) ?? .neon).palette.accent)
         .onChange(of: spotify.connectRequested) { _, requested in
             if requested { tab = .widget }
         }
@@ -52,6 +53,7 @@ struct RootView: View {
             guard scenePhase == .active else { return }
             spotify.reload()
             music.refresh()
+            WeeklyReport.reschedule()
             WidgetCenter.shared.reloadAllTimelines()
             while !Task.isCancelled {
                 await store.refresh()
@@ -64,8 +66,10 @@ struct RootView: View {
 // MARK: - Shared pieces for the music tabs
 
 struct AppBackground: View {
+    @AppStorage("appTheme") private var themeRaw = AppTheme.neon.rawValue
+
     var body: some View {
-        ArtworkBackground(artwork: nil, palette: .idle).ignoresSafeArea()
+        ArtworkBackground(artwork: nil, palette: (AppTheme(rawValue: themeRaw) ?? .neon).palette).ignoresSafeArea()
     }
 }
 

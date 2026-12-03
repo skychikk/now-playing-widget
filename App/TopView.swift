@@ -17,6 +17,9 @@ struct TopView: View {
     @State private var isLoading = false
     @State private var errorText: String?
     @State private var library: LibraryStats?
+    @State private var savingPlaylist = false
+    @State private var playlistMessage: AppMessage?
+    @Environment(\.openURL) private var openURL
 
     private var range: SpotifyAPI.TimeRange { SpotifyAPI.TimeRange(rawValue: rangeRaw) ?? .short }
 
@@ -35,6 +38,9 @@ struct TopView: View {
             .scrollIndicators(.hidden)
             .background(AppBackground())
             .navigationTitle("Топ")
+            .alert(item: $playlistMessage) { message in
+                Alert(title: Text(message.title), message: Text(message.text), dismissButton: .default(Text("OK")))
+            }
             .refreshable { await loadSpotify() }
         }
         .foregroundStyle(.white)
@@ -127,6 +133,28 @@ struct TopView: View {
 
     private var tracksView: some View {
         Card(title: "Твои треки · \(range.title)", symbol: "music.note", tint: Color(red: 0.24, green: 0.89, blue: 1.0)) {
+            if !tracks.isEmpty {
+                Button {
+                    Task { await saveAsPlaylist() }
+                } label: {
+                    HStack {
+                        if savingPlaylist { ProgressView().tint(.black) }
+                        Label("Сохранить как плейлист в Spotify", systemImage: "plus.rectangle.on.rectangle")
+                            .fontWeight(.bold)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 4)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(SpotifyTag.green)
+                .foregroundStyle(.black)
+                .disabled(savingPlaylist || !spotify.hasPlaylistAccess)
+                if !spotify.hasPlaylistAccess {
+                    Text("Чтобы сохранять плейлисты, переподключи Spotify во вкладке «Плеер» → «Плейлисты».")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.55))
+                }
+            }
             ForEach(Array(tracks.enumerated()), id: \.offset) { index, track in
                 SpotifyRow(
                     rank: index + 1,
@@ -140,6 +168,23 @@ struct TopView: View {
             if tracks.isEmpty {
                 Text("Spotify пока не знает твоих любимых треков за этот период. Послушай побольше 🎧").cardText()
             }
+        }
+    }
+
+    private func saveAsPlaylist() async {
+        savingPlaylist = true
+        defer { savingPlaylist = false }
+        let date = Date().formatted(.dateTime.month(.wide).year().locale(Locale(identifier: "ru_RU")))
+        do {
+            let uri = try await SpotifyAPI.createPlaylist(
+                name: "Мой топ · \(range.title)",
+                description: "Собрано в SkyTify, \(date)",
+                uris: tracks.compactMap(\.uri)
+            )
+            playlistMessage = AppMessage(title: "Плейлист готов 🎉", text: "«Мой топ · \(range.title)» уже в твоём Spotify.")
+            if let url = URL(string: uri) { openURL(url) }
+        } catch {
+            playlistMessage = AppMessage(title: "Не получилось сохранить", text: error.localizedDescription)
         }
     }
 

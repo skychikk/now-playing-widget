@@ -37,6 +37,7 @@ struct ContentView: View {
                     } else {
                         preview
                         liveCard
+                        AppearanceCard()
                         spotifyCard.id("spotify")
                         musicCard
                         howToCard

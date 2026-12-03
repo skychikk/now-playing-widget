@@ -12,6 +12,15 @@ struct PlayerView: View {
     @State private var queue: [SpotifyAPI.PlayerState.Item] = []
     @State private var shareImage: Image?
     @State private var likeOverride: Bool?
+    @State private var sheet: PlayerSheet?
+    @State private var showParty = false
+    @State private var wallpaperImage: Image?
+    @ObservedObject private var notes = NotesStore.shared
+
+    enum PlayerSheet: String, Identifiable {
+        case search, playlists, devices, note
+        var id: String { rawValue }
+    }
 
     private var track: TrackInfo? { store.result?.track }
 
@@ -23,6 +32,7 @@ struct PlayerView: View {
             if let track {
                 ScrollView {
                     VStack(spacing: 20) {
+                        actionRow(track)
                         TimelineView(.animation(paused: !track.isPlaying)) { context in
                             liveHeader(track, at: context.date)
                         }
@@ -37,15 +47,80 @@ struct PlayerView: View {
                 }
                 .scrollIndicators(.hidden)
             } else {
-                emptyState
+                VStack(spacing: 24) {
+                    emptyState
+                    actionRow(nil)
+                        .padding(.horizontal, 20)
+                }
             }
         }
+        .sheet(item: $sheet) { sheet in
+            switch sheet {
+            case .search: SearchSheet()
+            case .playlists: PlaylistsSheet()
+            case .devices: DevicesSheet()
+            case .note:
+                if let track { NoteEditor(title: track.title, artist: track.artist) }
+            }
+        }
+        .fullScreenCover(isPresented: $showParty) { PartyView() }
         .foregroundStyle(.white)
         .task(id: track?.title) {
             likeOverride = nil
             await loadQueue()
             renderShareCard()
+            renderWallpaper()
         }
+    }
+
+    // MARK: Actions
+
+    private func actionRow(_ track: TrackInfo?) -> some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                if spotify.isConnected {
+                    chip("Поиск", "magnifyingglass") { sheet = .search }
+                    chip("Плейлисты", "music.note.list") { sheet = .playlists }
+                    chip("Где играть", "hifispeaker.2.fill") { sheet = .devices }
+                }
+                if let track {
+                    chip("Вечеринка", "party.popper.fill") { showParty = true }
+                    let hasNote = notes.note(title: track.title, artist: track.artist) != nil
+                    chip(hasNote ? "Заметка ✓" : "Заметка", "note.text") { sheet = .note }
+                    if let wallpaperImage {
+                        ShareLink(item: wallpaperImage, preview: SharePreview("Обои: \(track.title)", image: wallpaperImage)) {
+                            chipLabel("Обои", "photo.on.rectangle.angled")
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
+    }
+
+    private func chip(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { chipLabel(title, symbol) }
+            .buttonStyle(.plain)
+    }
+
+    private func chipLabel(_ title: String, _ symbol: String) -> some View {
+        Label(title, systemImage: symbol)
+            .font(.subheadline.weight(.semibold))
+            .padding(.horizontal, 14)
+            .frame(minHeight: 40)
+            .background(Capsule().fill(.white.opacity(0.14)))
+            .overlay(Capsule().strokeBorder(.white.opacity(0.12), lineWidth: 0.5))
+    }
+
+    private func renderWallpaper() {
+        guard let track else {
+            wallpaperImage = nil
+            return
+        }
+        let renderer = ImageRenderer(content: CoverWallpaper(track: track))
+        renderer.scale = 3
+        wallpaperImage = renderer.uiImage.map { Image(uiImage: $0) }
     }
 
     // MARK: Header with the live waveform
