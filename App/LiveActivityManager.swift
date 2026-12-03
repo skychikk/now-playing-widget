@@ -26,7 +26,8 @@ final class LiveActivityManager: ObservableObject {
     var systemAllows: Bool { ActivityAuthorizationInfo().areActivitiesEnabled }
 
     func update(with track: TrackInfo?) {
-        guard isEnabled, systemAllows, !ScreenshotMode.isDemo else { return }
+        let demoAllowed = ScreenshotMode.value("SKYTIFY_ACTIVITY") == "1"
+        guard isEnabled, systemAllows, !ScreenshotMode.isDemo || demoAllowed else { return }
         let activities = Activity<NowPlayingAttributes>.activities
 
         guard let track else {

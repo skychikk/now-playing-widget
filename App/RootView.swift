@@ -10,6 +10,7 @@ final class NowPlayingStore: ObservableObject {
     func refresh() async {
         if ScreenshotMode.isDemo {
             result = NowPlayingSource.Result(track: ScreenshotMode.demoTrack(), spotifyConnected: true, spotifyError: nil)
+            LiveActivityManager.shared.update(with: result?.track)
             return
         }
         result = await NowPlayingSource.current()
