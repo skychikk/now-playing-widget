@@ -44,11 +44,14 @@ struct PulseBackground: View {
         ZStack {
             Color(hex: light ? 0xEEF0F7 : 0x0F0F23)
             if let artwork {
-                Image(uiImage: artwork)
-                    .resizable()
-                    .scaledToFill()
-                    .blur(radius: 34)
-                    .opacity(light ? 0.35 : 0.5)
+                Color.clear.overlay {
+                    Image(uiImage: artwork)
+                        .resizable()
+                        .scaledToFill()
+                        .blur(radius: 34)
+                        .opacity(light ? 0.35 : 0.5)
+                }
+                .clipped()
             }
             (light ? Color.white.opacity(0.72) : Color(hex: 0x121224).opacity(0.76))
             RadialGradient(colors: [palette.accent.opacity(light ? 0.22 : 0.42), .clear],

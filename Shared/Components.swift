@@ -375,11 +375,16 @@ struct ArtworkBackground: View {
         ZStack {
             LinearGradient(colors: [palette.top, palette.bottom], startPoint: .topLeading, endPoint: .bottomTrailing)
             if let artwork {
-                Image(uiImage: artwork)
-                    .resizable()
-                    .scaledToFill()
-                    .blur(radius: 28)
-                    .opacity(0.5)
+                // Color.clear takes exactly the offered size, so the filled
+                // image can't make the background (and the screen) bigger.
+                Color.clear.overlay {
+                    Image(uiImage: artwork)
+                        .resizable()
+                        .scaledToFill()
+                        .blur(radius: 28)
+                        .opacity(0.5)
+                }
+                .clipped()
             }
             RadialGradient(colors: [palette.accent.opacity(0.35), .clear], center: .topTrailing, startRadius: 0, endRadius: 240)
             LinearGradient(colors: [.black.opacity(0.05), .black.opacity(0.5)], startPoint: .top, endPoint: .bottom)
