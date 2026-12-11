@@ -44,6 +44,19 @@ final class NotesStore: ObservableObject {
         notes[Self.key(source: "any", title: title, artist: artist)]
     }
 
+    /// Adds notes from a backup; notes you already have stay as they are.
+    func merge(_ incoming: [String: TrackNote]) -> Int {
+        var added = 0
+        for (key, note) in incoming where notes[key] == nil && !note.isEmpty {
+            notes[key] = note
+            added += 1
+        }
+        if added > 0, let data = try? JSONEncoder().encode(notes) {
+            try? data.write(to: fileURL, options: .atomic)
+        }
+        return added
+    }
+
     func set(_ note: TrackNote, title: String, artist: String) {
         let key = Self.key(source: "any", title: title, artist: artist)
         if note.isEmpty {

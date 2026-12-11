@@ -288,6 +288,28 @@ final class ListeningLog: ObservableObject {
                              unreadable: parsed.unreadable, earliest: parsed.plays.map(\.startedAt).min())
     }
 
+    /// Adds plays from a backup, skipping the ones already here.
+    func merge(_ incoming: [Play]) -> (added: Int, duplicates: Int) {
+        var seen = Set<String>()
+        for play in plays { seen.insert(Self.endKey(play, offset: 0)) }
+        var added = 0
+        var duplicates = 0
+        for play in incoming {
+            if (-1...1).contains(where: { seen.contains(Self.endKey(play, offset: $0)) }) {
+                duplicates += 1
+                continue
+            }
+            seen.insert(Self.endKey(play, offset: 0))
+            plays.append(play)
+            added += 1
+        }
+        if added > 0 {
+            plays.sort { $0.startedAt > $1.startedAt }
+            save()
+        }
+        return (added, duplicates)
+    }
+
     private static func endKey(_ play: Play, offset: Int) -> String {
         let minute = Int((play.startedAt.timeIntervalSince1970 + play.listened) / 60) + offset
         return "\(play.key)|\(minute)"

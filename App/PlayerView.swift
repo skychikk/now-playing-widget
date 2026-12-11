@@ -391,8 +391,13 @@ struct NowPlayingShareCard: View {
     var body: some View {
         VStack(spacing: 24) {
             HStack(spacing: 8) {
-                Image(systemName: "waveform").font(.system(size: 18, weight: .bold))
-                Text("Сейчас играет").font(.system(size: 16, weight: .bold))
+                if ProfileStore.shared.hasProfile {
+                    AvatarView(image: ProfileStore.shared.avatar, name: ProfileStore.shared.name, size: 30)
+                    Text("\(ProfileStore.shared.displayName) слушает").font(.system(size: 16, weight: .bold)).lineLimit(1)
+                } else {
+                    Image(systemName: "waveform").font(.system(size: 18, weight: .bold))
+                    Text("Сейчас играет").font(.system(size: 16, weight: .bold))
+                }
                 Spacer()
                 Text("SkyTify").font(.system(size: 14, weight: .heavy, design: .rounded)).opacity(0.7)
             }

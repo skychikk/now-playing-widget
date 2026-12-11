@@ -181,6 +181,19 @@ enum SpotifyAPI {
         return me.display_name ?? me.id
     }
 
+    /// Name and profile picture of the Spotify account.
+    static func currentUserProfile() async throws -> (name: String?, imageURL: String?) {
+        struct Me: Decodable {
+            let display_name: String?
+            let id: String
+            let images: [PlayerState.Image]?
+        }
+        guard let data = try await request("GET", "/me") else { return (nil, nil) }
+        let me = try JSONDecoder().decode(Me.self, from: data)
+        let best = (me.images ?? []).max { ($0.width ?? 0) < ($1.width ?? 0) }
+        return (me.display_name ?? me.id, best?.url)
+    }
+
     // MARK: Stats
 
     enum TimeRange: String, CaseIterable, Identifiable {

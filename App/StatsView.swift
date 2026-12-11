@@ -45,7 +45,11 @@ struct StatsView: View {
                         .buttonStyle(.borderedProminent)
                         .tint(Color(hex: 0xEC4899))
                         tiles(stats)
+                        if period != .all {
+                            ComparePeriodsCard(plays: log.allPlays, interval: interval, period: period)
+                        }
                         DailyGoalCard(plays: log.allPlays)
+                        ListeningCalendarCard(plays: log.allPlays)
                         if period == .today {
                             hoursChart(stats, title: "По часам")
                         } else {
@@ -60,10 +64,12 @@ struct StatsView: View {
                         DiscoveriesCard(allPlays: log.allPlays, interval: interval)
                         shareButton
                     }
+                    RecordsCard(plays: log.allPlays)
                     AchievementsCard(plays: log.allPlays)
                     TimeMachineCard(plays: log.allPlays)
                     WeeklyReportCard()
                     historyImportCard
+                    BackupCard()
                     Text("Статистика, история и «Сегодня» считаются из одного дневника SkyTify на этом iPhone: он пишет музыку, пока SkyTify открыт или включено «Мгновенное обновление», подтягивает последние 50 треков из Spotify и всю историю из загруженного файла. Вкладка «Топ» показывает данные самого Spotify и медиатеки «Музыки», поэтому там цифры другие.")
                         .font(.footnote)
                         .foregroundStyle(.white.opacity(0.45))
@@ -493,12 +499,18 @@ struct RankedRow: View {
 private struct ShareCard: View {
     let stats: ListeningStats
     let periodText: String
+    private let profile = ProfileStore.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             HStack(spacing: 8) {
-                Image(systemName: "waveform").font(.system(size: 20, weight: .bold))
-                Text("SkyTify").font(.system(size: 22, weight: .heavy, design: .rounded))
+                if profile.hasProfile {
+                    AvatarView(image: profile.avatar, name: profile.name, size: 34)
+                    Text(profile.displayName).font(.system(size: 20, weight: .heavy)).lineLimit(1)
+                } else {
+                    Image(systemName: "waveform").font(.system(size: 20, weight: .bold))
+                    Text("SkyTify").font(.system(size: 22, weight: .heavy, design: .rounded))
+                }
                 Spacer()
                 Text(periodText).font(.system(size: 11, weight: .semibold)).opacity(0.7).lineLimit(1)
             }

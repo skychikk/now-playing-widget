@@ -41,7 +41,11 @@ struct RootView: View {
     @AppStorage("appTheme") private var themeRaw = AppTheme.neon.rawValue
 
     var body: some View {
-        if ScreenshotMode.screen == "lockscreen" {
+        if ScreenshotMode.screen == "crop" {
+            AvatarCropper(image: DemoTrack.all[1].image, onDone: { _ in }, onCancel: {})
+        } else if ScreenshotMode.screen == "profile" {
+            ProfileSheet()
+        } else if ScreenshotMode.screen == "lockscreen" {
             LockScreenMockView()
         } else if ScreenshotMode.screen == "gallery" {
             WidgetGalleryView(page: ScreenshotMode.page)

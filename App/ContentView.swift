@@ -79,6 +79,8 @@ struct ContentView: View {
 
     private var header: some View {
         VStack(spacing: 6) {
+            ProfileHeaderButton()
+                .padding(.bottom, 10)
             HStack(spacing: 10) {
                 Image(systemName: "waveform")
                     .font(.system(size: 28, weight: .bold))

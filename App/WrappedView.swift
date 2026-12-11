@@ -75,6 +75,7 @@ struct WrappedSlide: View {
     /// Live slides animate in; the shared picture is drawn still.
     let live: Bool
     @State private var shown = false
+    private let profile = ProfileStore.shared
 
     private var palettes: [[Color]] {
         [
@@ -129,7 +130,10 @@ struct WrappedSlide: View {
         return VStack(alignment: .leading, spacing: 14) {
             caption(periodText)
             Spacer()
-            Text("Ты слушал музыку")
+            if profile.hasProfile {
+                AvatarView(image: profile.avatar, name: profile.name, size: 64)
+            }
+            Text(profile.trimmedName.isEmpty ? "Ты слушал музыку" : "\(profile.trimmedName), ты слушал музыку")
                 .font(.system(size: 26, weight: .bold))
             Text(minutes.formatted())
                 .font(.system(size: 96, weight: .heavy, design: .rounded))
@@ -234,9 +238,17 @@ struct WrappedSlide: View {
 
     private var summarySlide: some View {
         VStack(alignment: .leading, spacing: 18) {
-            HStack {
-                Image(systemName: "waveform")
-                Text("SkyTify Wrapped").font(.system(size: 20, weight: .heavy))
+            HStack(spacing: 10) {
+                if profile.hasProfile {
+                    AvatarView(image: profile.avatar, name: profile.name, size: 40)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(profile.displayName).font(.system(size: 18, weight: .heavy)).lineLimit(1)
+                        Text("SkyTify Wrapped").font(.system(size: 13, weight: .bold)).opacity(0.7)
+                    }
+                } else {
+                    Image(systemName: "waveform")
+                    Text("SkyTify Wrapped").font(.system(size: 20, weight: .heavy))
+                }
             }
             caption(periodText)
             HStack(alignment: .top, spacing: 18) {
