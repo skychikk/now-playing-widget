@@ -20,7 +20,9 @@ struct SkyTifyApp: App {
                 .environmentObject(LiveActivityManager.shared)
                 .onAppear { sleep.live = live }
                 .preferredColorScheme(.dark)
-                .onOpenURL { url in spotify.handle(url) }
+                .onOpenURL { url in
+                    if !CloudAccount.shared.handle(url) { spotify.handle(url) }
+                }
         }
     }
 }

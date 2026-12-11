@@ -104,6 +104,7 @@ struct AvatarView: View {
 /// Avatar and greeting at the top of the app; opens the profile editor.
 struct ProfileHeaderButton: View {
     @ObservedObject private var profile = ProfileStore.shared
+    @ObservedObject private var cloud = CloudAccount.shared
     @State private var showEditor = false
 
     var body: some View {
@@ -115,7 +116,7 @@ struct ProfileHeaderButton: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(profile.hasProfile ? "Привет, \(profile.displayName)!" : "Добавь свой профиль")
                         .font(.headline)
-                    Text(profile.hasProfile ? "Изменить профиль" : "Фото и имя для Wrapped и сторис")
+                    Text(cloud.session?.email.map { "☁️ \($0)" } ?? (profile.hasProfile ? "Изменить профиль" : "Фото, имя и вход в облако"))
                         .font(.caption)
                         .foregroundStyle(.white.opacity(0.6))
                 }
@@ -167,6 +168,8 @@ struct ProfileSheet: View {
                     }
                     .padding(.top, 12)
                     .overlay { if isLoading { ProgressView().tint(.white) } }
+
+                    CloudAccountCard()
 
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Имя").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.6))

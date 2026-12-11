@@ -85,6 +85,7 @@ struct RootView: View {
             WidgetCenter.shared.reloadAllTimelines()
             while !Task.isCancelled {
                 await store.refresh()
+                await CloudAccount.shared.syncIfNeeded()
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
             }
         }
