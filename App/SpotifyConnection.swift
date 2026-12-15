@@ -144,6 +144,12 @@ final class SpotifyConnection: ObservableObject {
     }
 
     /// Spotify sign-in page → authorization code → tokens.
+    /// A separate Spotify login for the cloud collector (its own refresh token).
+    func freshGrant(using auth: WebAuthenticationSession) async -> (clientID: String, refreshToken: String)? {
+        guard let result = await authorize(using: auth), let refresh = result.1.refresh_token else { return nil }
+        return (result.0, refresh)
+    }
+
     private func authorize(using auth: WebAuthenticationSession) async -> (String, SpotifyAPI.TokenResponse)? {
         let clientID = trimmedClientID
         guard clientID.count >= 16 else {

@@ -86,6 +86,17 @@ final class CloudAccount: ObservableObject {
     @Published private(set) var lastSync: Date?
     @Published private(set) var codeSentTo: String?
     @Published var errorText: String?
+    /// The cloud collector for Spotify (nil = not connected).
+    @Published private(set) var collector: CollectorStatus?
+
+    struct CollectorStatus: Decodable {
+        let enabled: Bool
+        let last_run: String?
+        let last_error: String?
+        let collected_total: Int
+
+        var lastRun: Date? { last_run.flatMap(parseSupabaseDate) }
+    }
 
     private var verifier: String? {
         get { UserDefaults.standard.string(forKey: "cloud.pkce") }
@@ -244,11 +255,51 @@ final class CloudAccount: ObservableObject {
         await sync()
     }
 
+    // MARK: Cloud collector
+
+    private func loadCollector(_ token: String) async throws {
+        let data = try await Self.send("GET", "/rest/v1/spotify_links?select=enabled,last_run,last_error,collected_total",
+                                       body: nil, token: token)
+        collector = (try? JSONDecoder().decode([CollectorStatus].self, from: data))?.first
+    }
+
+    /// Gives the server its own Spotify permission and collects right away.
+    func enableCollector(clientID: String, refreshToken: String) async {
+        guard let userID = session?.userID else { return }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            let token = try await validToken()
+            let row: [String: Any] = ["user_id": userID, "client_id": clientID, "refresh_token": refreshToken,
+                                      "enabled": true, "last_error": NSNull()]
+            _ = try await Self.send("POST", "/rest/v1/spotify_links?on_conflict=user_id", body: [row], token: token,
+                                    headers: ["Prefer": "resolution=merge-duplicates,return=minimal"])
+            _ = try await Self.send("POST", "/functions/v1/collect-spotify", body: [String: Any](), token: token)
+            errorText = nil
+            await sync()
+            try? await loadCollector(try await validToken())
+        } catch {
+            errorText = "Не получилось включить сбор: \(error.localizedDescription)"
+        }
+    }
+
+    func disableCollector() async {
+        guard let userID = session?.userID else { return }
+        do {
+            let token = try await validToken()
+            _ = try await Self.send("DELETE", "/rest/v1/spotify_links?user_id=eq.\(userID)", body: nil, token: token)
+            collector = nil
+        } catch {
+            errorText = error.localizedDescription
+        }
+    }
+
     func signOut() {
         if let token = session?.accessToken {
             Task { _ = try? await Self.send("POST", "/auth/v1/logout", body: nil, token: token) }
         }
         session = nil
+        collector = nil
         CloudKeychain.save(nil)
         syncedIDs = []
         lastPull = nil
@@ -322,6 +373,7 @@ final class CloudAccount: ObservableObject {
             try await pullPlays(token)
             try await syncNotes(token)
             try await syncProfile(token)
+            try? await loadCollector(token)
             lastSync = Date()
             UserDefaults.standard.set(lastSync, forKey: "cloud.lastSync")
             errorText = nil
@@ -477,6 +529,7 @@ final class CloudAccount: ObservableObject {
 
 struct CloudAccountCard: View {
     @ObservedObject private var cloud = CloudAccount.shared
+    @EnvironmentObject private var spotify: SpotifyConnection
     @Environment(\.webAuthenticationSession) private var webAuth
     @State private var email = ""
     @State private var code = ""
@@ -497,6 +550,7 @@ struct CloudAccountCard: View {
                     }
                 }
                 .foregroundStyle(.white.opacity(0.7))
+                collectorSection
                 HStack(spacing: 10) {
                     Button {
                         Task { await cloud.sync() }
@@ -578,6 +632,61 @@ struct CloudAccountCard: View {
         }
     }
 
+    /// The server collects Spotify plays every 30 minutes, even with the phone off.
+    @ViewBuilder
+    private var collectorSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Divider().overlay(.white.opacity(0.15))
+            Label("Сбор истории Spotify в облаке", systemImage: "antenna.radiowaves.left.and.right")
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(SpotifyTag.green)
+            if let collector = cloud.collector, collector.enabled {
+                StatusRow(ok: collector.last_error == nil, text: collector.last_error == nil ? "Работает" : "Есть ошибка")
+                Text("Каждые 30 минут сервер забирает из Spotify то, что ты слушал, даже если телефон выключен. Собрано: \(collector.collected_total.formatted()) \(RussianPlural.word(collector.collected_total, "трек", "трека", "треков")).")
+                    .cardText()
+                if let lastRun = collector.lastRun {
+                    Text("Последний сбор: \(lastRun.formatted(date: .abbreviated, time: .shortened))")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.55))
+                }
+                if let error = collector.last_error {
+                    Text(error).font(.caption2).foregroundStyle(.orange).lineLimit(3)
+                }
+                Button(role: .destructive) {
+                    Task { await cloud.disableCollector() }
+                } label: {
+                    Text("Отключить сбор").frame(maxWidth: .infinity).padding(.vertical, 2)
+                }
+                .buttonStyle(.bordered)
+                .tint(.red)
+            } else {
+                if cloud.collector?.enabled == false {
+                    Text("Сбор остановился: Spotify отозвал разрешение. Включи его снова.")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
+                Text("Как на сайтах со статистикой Spotify: сервер каждые 30 минут сам забирает твои треки, и история не прерывается, даже когда SkyTify закрыт.")
+                    .cardText()
+                Button {
+                    Task {
+                        if let grant = await spotify.freshGrant(using: webAuth) {
+                            await cloud.enableCollector(clientID: grant.clientID, refreshToken: grant.refreshToken)
+                        }
+                    }
+                } label: {
+                    Text(spotify.hasValidClientID ? "Собирать историю в облаке" : "Сначала подключи Spotify")
+                        .fontWeight(.bold)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(Capsule().fill(SpotifyTag.green))
+                        .foregroundStyle(.black)
+                }
+                .buttonStyle(.plain)
+                .disabled(!spotify.hasValidClientID || cloud.isWorking)
+                .opacity(spotify.hasValidClientID ? 1 : 0.5)
+            }
+        }
+    }
+
     private func primaryButton(_ title: String?, disabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Group {
@@ -595,4 +704,19 @@ struct CloudAccountCard: View {
         .disabled(disabled || title == nil)
         .opacity(disabled ? 0.5 : 1)
     }
+}
+
+/// Dates from Postgres ("2026-12-15T07:34:34.078123+00:00"), microseconds included.
+func parseSupabaseDate(_ text: String) -> Date? {
+    var value = text
+    if let dot = value.firstIndex(of: "."),
+       let end = value[dot...].firstIndex(where: { $0 == "+" || $0 == "-" || $0 == "Z" }) {
+        let digits = value[value.index(after: dot)..<end]
+        if digits.count > 3 {
+            value.replaceSubrange(value.index(after: dot)..<end, with: digits.prefix(3))
+        }
+    }
+    let formatter = ISO8601DateFormatter()
+    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    return formatter.date(from: value) ?? ISO8601DateFormatter().date(from: value)
 }
