@@ -335,6 +335,9 @@ struct StatsView: View {
                     Step(3, "Подтверди запрос в письме от Spotify. Архив придёт на почту: обычно за несколько дней, максимум за 30.")
                     Step(4, "Скачай архив из письма → в «Файлах» нажми на него, чтобы распаковать.")
                     Step(5, "Нажми «Загрузить файлы» и выбери все Streaming_History_Audio_….json.")
+                    Text("Пришёл архив «Spotify Technical Log Information»? Это технический журнал за последние полгода — его тоже можно загрузить: выбери в нём RawCoreStream.json и RawCoreStream_1.json. Названия треков SkyTify узнает у Spotify, поэтому Spotify должен быть подключён.")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.6))
                     Link(destination: URL(string: "https://www.spotify.com/account/privacy/")!) {
                         Label("Открыть «Конфиденциальность» Spotify", systemImage: "safari")
                     }
@@ -368,7 +371,7 @@ struct StatsView: View {
         let summary = await log.importSpotifyExport(urls)
         if summary.files == 0 {
             importMessage = AppMessage(title: "Не получилось прочитать файлы",
-                                       text: "Выбери файлы Streaming_History_Audio_….json (или StreamingHistory_music_….json) из распакованного архива Spotify.")
+                                       text: "Выбери файлы Streaming_History_Audio_….json, StreamingHistory_music_….json или RawCoreStream….json из распакованного архива Spotify.")
             return
         }
         var lines = ["Добавлено прослушиваний: \(summary.added.formatted())"]
@@ -378,8 +381,13 @@ struct StatsView: View {
         if summary.duplicates > 0 { lines.append("Уже были: \(summary.duplicates.formatted())") }
         if summary.tooShort > 0 { lines.append("Короче 30 секунд (Spotify их не считает): \(summary.tooShort.formatted())") }
         if summary.noTrack > 0 { lines.append("Без названия трека (подкасты, видео): \(summary.noTrack.formatted())") }
+        if summary.technicalLog && summary.unnamed > 0 {
+            lines.append(spotify.isConnected
+                ? "Spotify не назвал треки: \(summary.unnamed.formatted()). Попробуй загрузить ещё раз позже."
+                : "Подключи Spotify во вкладке «Виджет» и загрузи ещё раз: в этом файле только коды треков, названия я узнаю у Spotify.")
+        }
         if summary.noDate > 0 { lines.append("Не понял дату: \(summary.noDate.formatted())") }
-        if summary.added == 0 && summary.duplicates == 0 && !summary.sampleKeys.isEmpty {
+        if summary.added == 0 && summary.duplicates == 0 && !summary.technicalLog && !summary.sampleKeys.isEmpty {
             lines.append("Поля в файле: \(summary.sampleKeys.prefix(12).joined(separator: ", ")) — пришли этот скриншот, и я поправлю загрузку.")
         }
         if !summary.unreadable.isEmpty { lines.append("Не прочитались: \(summary.unreadable.joined(separator: ", "))") }

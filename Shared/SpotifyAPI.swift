@@ -358,6 +358,48 @@ enum SpotifyAPI {
 
     // MARK: Library and queue
 
+    private struct TracksResponse: Decodable {
+        let tracks: [PlayerState.Item?]
+    }
+
+    /// Names, artists and covers for track ids (used for Spotify's technical log, which only has ids).
+    static func tracks(ids: [String]) async throws -> [PlayerState.Item] {
+        var result: [PlayerState.Item] = []
+        var batchWorks = true
+        var index = 0
+        while index < ids.count {
+            let chunk = Array(ids[index..<min(index + 50, ids.count)])
+            do {
+                if batchWorks {
+                    do {
+                        if let data = try await request("GET", "/tracks?ids=\(chunk.joined(separator: ","))") {
+                            result += try JSONDecoder().decode(TracksResponse.self, from: data).tracks.compactMap { $0 }
+                        }
+                    } catch SpotifyError.http(let status) where status == 403 || status == 404 {
+                        // Some apps may only ask for one track at a time
+                        batchWorks = false
+                        continue
+                    }
+                } else {
+                    for id in chunk {
+                        if let data = try? await request("GET", "/tracks/\(id)"),
+                           let item = try? JSONDecoder().decode(PlayerState.Item.self, from: data) {
+                            result.append(item)
+                        }
+                    }
+                }
+                index += 50
+            } catch SpotifyError.http(429) {
+                // Too many requests: wait and try the same chunk again
+                try await Task.sleep(for: .seconds(5))
+            } catch {
+                // Skip a chunk that failed for another reason instead of losing everything
+                index += 50
+            }
+        }
+        return result
+    }
+
     /// Is the track in "Liked Songs"?
     static func isSaved(trackID: String) async throws -> Bool {
         guard let data = try await request("GET", "/me/tracks/contains?ids=\(trackID)") else { return false }

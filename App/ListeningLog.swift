@@ -260,15 +260,42 @@ final class ListeningLog: ObservableObject {
         var noDate = 0
         var tooShort = 0
         var sampleKeys: [String] = []
+        var technicalLog = false
+        var unnamed = 0
     }
 
     /// Imports the files from Spotify's "Download your data": the lifetime
     /// "Extended streaming history" (Streaming_History_Audio_*.json) or the
     /// one-year "Account data" (StreamingHistory_music_*.json).
     func importSpotifyExport(_ urls: [URL]) async -> ImportSummary {
-        let parsed = await Task.detached(priority: .userInitiated) {
+        var parsed = await Task.detached(priority: .userInitiated) {
             SpotifyExportParser.parse(urls)
         }.value
+
+        // The technical log has only track ids: ask Spotify for names and covers
+        var unnamed = 0
+        if !parsed.streams.isEmpty {
+            let ids = Array(Set(parsed.streams.map(\.trackID)))
+            let items = (try? await SpotifyAPI.tracks(ids: ids)) ?? []
+            var byID: [String: SpotifyAPI.PlayerState.Item] = [:]
+            for item in items { if let id = item.id { byID[id] = item } }
+            for stream in parsed.streams {
+                guard let track = byID[stream.trackID] else { unnamed += 1; continue }
+                let images = (track.album?.images ?? []).sorted { ($0.width ?? 0) < ($1.width ?? 0) }
+                let listened = stream.milliseconds / 1000
+                parsed.plays.append(Play(
+                    source: TrackSource.spotify.rawValue,
+                    title: track.name,
+                    artist: track.artists?.map(\.name).joined(separator: ", ") ?? "Spotify",
+                    album: track.album?.name ?? "",
+                    duration: Double(track.duration_ms) / 1000,
+                    startedAt: stream.ended.addingTimeInterval(-listened),
+                    listened: listened,
+                    artworkURL: (images.first { ($0.width ?? 0) >= 250 } ?? images.last)?.url,
+                    uri: track.uri
+                ))
+            }
+        }
 
         // Match by track + the minute it ended (±1), fast even for years of plays.
         var seen = Set<String>()
@@ -291,7 +318,8 @@ final class ListeningLog: ObservableObject {
         return ImportSummary(files: parsed.files, added: added, duplicates: duplicates, skipped: parsed.skipped,
                              unreadable: parsed.unreadable, earliest: parsed.plays.map(\.startedAt).min(),
                              noTrack: parsed.noTrack, noDate: parsed.noDate, tooShort: parsed.tooShort,
-                             sampleKeys: parsed.sampleKeys)
+                             sampleKeys: parsed.sampleKeys, technicalLog: !parsed.streams.isEmpty,
+                             unnamed: unnamed)
     }
 
     /// Adds plays from a backup, skipping the ones already here.
@@ -335,6 +363,14 @@ enum SpotifyExportParser {
         var tooShort = 0
         /// Field names of the first entry, shown when nothing could be read
         var sampleKeys: [String] = []
+        /// Plays from Spotify's technical log: only a track id, names are looked up later
+        var streams: [Stream] = []
+    }
+
+    struct Stream {
+        let trackID: String
+        let ended: Date
+        let milliseconds: Double
     }
 
     /// Takes the first field that exists under any of these names.
@@ -388,7 +424,10 @@ enum SpotifyExportParser {
                 entries = object.values.compactMap { $0 as? [[String: Any]] }.max { $0.count < $1.count } ?? []
             }
             guard !entries.isEmpty else {
-                result.unreadable.append(url.lastPathComponent)
+                // recipients.json and similar files are not history: just skip them
+                if url.lastPathComponent != "recipients.json" {
+                    result.unreadable.append(url.lastPathComponent)
+                }
                 continue
             }
             result.files += 1
@@ -397,6 +436,34 @@ enum SpotifyExportParser {
             }
 
             for entry in entries {
+                // "Spotify Technical Log Information" → RawCoreStream.json
+                if let content = entry["message_content_uri"] as? String, entry["message_ms_played"] != nil {
+                    guard (entry["message_media_type"] as? String ?? "audio") == "audio",
+                          content.hasPrefix("spotify:track:") else {
+                        result.noTrack += 1
+                        result.skipped += 1
+                        continue
+                    }
+                    let milliseconds = number(entry, ["message_ms_played"]) ?? 0
+                    guard milliseconds >= 30_000 else {
+                        result.tooShort += 1
+                        result.skipped += 1
+                        continue
+                    }
+                    guard let when = string(entry, ["timestamp_utc"]), let ended = date(when) else {
+                        result.noDate += 1
+                        result.skipped += 1
+                        continue
+                    }
+                    result.streams.append(Stream(trackID: String(content.dropFirst("spotify:track:".count)),
+                                                 ended: ended, milliseconds: milliseconds))
+                    continue
+                }
+                // Other technical log files (ads, settings…) are not listening history
+                if entry.keys.contains(where: { $0.hasPrefix("context_") || $0.hasPrefix("message_") }) {
+                    result.skipped += 1
+                    continue
+                }
                 let title = string(entry, ["master_metadata_track_name", "trackName", "track_name", "track", "name", "title"])
                 let artist = string(entry, ["master_metadata_album_artist_name", "artistName", "artist_name", "artist"])
                 let album = string(entry, ["master_metadata_album_album_name", "albumName", "album_name", "album"])
