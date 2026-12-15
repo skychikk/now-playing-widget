@@ -153,8 +153,8 @@ enum TopRangeOption: String, AppEnum {
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Период"
     static let caseDisplayRepresentations: [TopRangeOption: DisplayRepresentation] = [
         .short: "4 недели",
-        .medium: "6 месяцев",
-        .long: "Всё время",
+        .medium: "Полгода",
+        .long: "Год",
     ]
 
     var range: SpotifyAPI.TimeRange {

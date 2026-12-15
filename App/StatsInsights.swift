@@ -126,6 +126,7 @@ struct ComparePeriodsCard: View {
         case .today: return "вчера к этому времени"
         case .week: return "прошлая неделя"
         case .month: return "прошлый месяц"
+        case .halfYear: return "прошлые полгода"
         case .year: return "прошлый год"
         default: return "прошлый такой же период"
         }

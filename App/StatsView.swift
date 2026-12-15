@@ -30,6 +30,9 @@ struct StatsView: View {
             ScrollView {
                 VStack(spacing: 16) {
                     periodPicker
+                    if let range = period.spotifyRange {
+                        SpotifyTopCard(range: range)
+                    }
                     if stats.trackCount == 0 {
                         emptyState
                     } else {
@@ -373,9 +376,15 @@ struct StatsView: View {
             lines.append("История с \(earliest.formatted(.dateTime.day().month(.wide).year().locale(Locale(identifier: "ru_RU"))))")
         }
         if summary.duplicates > 0 { lines.append("Уже были: \(summary.duplicates.formatted())") }
-        if summary.skipped > 0 { lines.append("Пропущено (подкасты и треки короче 30 секунд): \(summary.skipped.formatted())") }
+        if summary.tooShort > 0 { lines.append("Короче 30 секунд (Spotify их не считает): \(summary.tooShort.formatted())") }
+        if summary.noTrack > 0 { lines.append("Без названия трека (подкасты, видео): \(summary.noTrack.formatted())") }
+        if summary.noDate > 0 { lines.append("Не понял дату: \(summary.noDate.formatted())") }
+        if summary.added == 0 && summary.duplicates == 0 && !summary.sampleKeys.isEmpty {
+            lines.append("Поля в файле: \(summary.sampleKeys.prefix(12).joined(separator: ", ")) — пришли этот скриншот, и я поправлю загрузку.")
+        }
         if !summary.unreadable.isEmpty { lines.append("Не прочитались: \(summary.unreadable.joined(separator: ", "))") }
-        importMessage = AppMessage(title: "История загружена 🎉", text: lines.joined(separator: "\n"))
+        importMessage = AppMessage(title: summary.added > 0 ? "История загружена 🎉" : "Ничего не добавилось",
+                                   text: lines.joined(separator: "\n"))
         if summary.added > 0 { periodRaw = StatsPeriod.all.rawValue }
     }
 

@@ -119,6 +119,12 @@ struct TopView: View {
                 }
                 .padding(.vertical, 8)
             }
+            let genres = TopGenres.make(artists)
+            if !genres.isEmpty {
+                Card(title: "Твои жанры · \(range.title)", symbol: "guitars.fill", tint: .orange) {
+                    TopGenresView(genres: genres)
+                }
+            }
             Card(title: "Твои артисты · \(range.title)", symbol: "music.mic", tint: .purple) {
                 ForEach(Array(artists.enumerated()).dropFirst(artists.count >= 3 ? 3 : 0), id: \.element.id) { index, artist in
                     SpotifyRow(
@@ -263,7 +269,7 @@ struct TopView: View {
 
 // MARK: - Pieces
 
-private struct PodiumArtist: View {
+struct PodiumArtist: View {
     let artist: SpotifyAPI.TopArtist
     let rank: Int
     let size: CGFloat
@@ -295,7 +301,7 @@ private struct PodiumArtist: View {
     }
 }
 
-private struct SpotifyRow: View {
+struct SpotifyRow: View {
     let rank: Int
     let title: String
     let subtitle: String

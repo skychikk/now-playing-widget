@@ -206,8 +206,8 @@ enum SpotifyAPI {
         var title: String {
             switch self {
             case .short: return "4 недели"
-            case .medium: return "6 месяцев"
-            case .long: return "Всё время"
+            case .medium: return "Полгода"
+            case .long: return "Год"
             }
         }
     }

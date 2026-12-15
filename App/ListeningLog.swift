@@ -256,6 +256,10 @@ final class ListeningLog: ObservableObject {
         let skipped: Int
         let unreadable: [String]
         let earliest: Date?
+        var noTrack = 0
+        var noDate = 0
+        var tooShort = 0
+        var sampleKeys: [String] = []
     }
 
     /// Imports the files from Spotify's "Download your data": the lifetime
@@ -285,7 +289,9 @@ final class ListeningLog: ObservableObject {
             save()
         }
         return ImportSummary(files: parsed.files, added: added, duplicates: duplicates, skipped: parsed.skipped,
-                             unreadable: parsed.unreadable, earliest: parsed.plays.map(\.startedAt).min())
+                             unreadable: parsed.unreadable, earliest: parsed.plays.map(\.startedAt).min(),
+                             noTrack: parsed.noTrack, noDate: parsed.noDate, tooShort: parsed.tooShort,
+                             sampleKeys: parsed.sampleKeys)
     }
 
     /// Adds plays from a backup, skipping the ones already here.
@@ -323,57 +329,95 @@ enum SpotifyExportParser {
         var files = 0
         var skipped = 0
         var unreadable: [String] = []
+        /// Why entries were skipped, to explain it in the app
+        var noTrack = 0
+        var noDate = 0
+        var tooShort = 0
+        /// Field names of the first entry, shown when nothing could be read
+        var sampleKeys: [String] = []
+    }
+
+    /// Takes the first field that exists under any of these names.
+    private static func string(_ entry: [String: Any], _ keys: [String]) -> String? {
+        for key in keys {
+            if let value = entry[key] as? String, !value.isEmpty { return value }
+        }
+        return nil
+    }
+
+    private static func number(_ entry: [String: Any], _ keys: [String]) -> Double? {
+        for key in keys {
+            if let value = entry[key] as? NSNumber { return value.doubleValue }
+            if let value = entry[key] as? String, let parsed = Double(value) { return parsed }
+        }
+        return nil
+    }
+
+    /// Spotify has written dates in a few different ways over the years.
+    private static func date(_ text: String) -> Date? {
+        let iso = ISO8601DateFormatter()
+        if let date = iso.date(from: text) { return date }
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = iso.date(from: text) { return date }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "UTC")
+        for format in ["yyyy-MM-dd HH:mm", "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ss.SSS", "yyyy-MM-dd HH:mm:ss.SSS"] {
+            formatter.dateFormat = format
+            if let date = formatter.date(from: text) { return date }
+        }
+        if let seconds = Double(text) { return Date(timeIntervalSince1970: seconds > 10_000_000_000 ? seconds / 1000 : seconds) }
+        return nil
     }
 
     static func parse(_ urls: [URL]) -> Result {
         var result = Result()
-        let iso = ISO8601DateFormatter()
-        let legacy = DateFormatter()
-        legacy.locale = Locale(identifier: "en_US_POSIX")
-        legacy.timeZone = TimeZone(identifier: "UTC")
-        legacy.dateFormat = "yyyy-MM-dd HH:mm"
 
         for url in urls {
             let granted = url.startAccessingSecurityScopedResource()
             defer { if granted { url.stopAccessingSecurityScopedResource() } }
 
             guard let data = try? Data(contentsOf: url),
-                  let entries = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
+                  let json = try? JSONSerialization.jsonObject(with: data) else {
+                result.unreadable.append(url.lastPathComponent)
+                continue
+            }
+            // Usually a list; some exports wrap it in an object
+            var entries = json as? [[String: Any]] ?? []
+            if entries.isEmpty, let object = json as? [String: Any] {
+                entries = object.values.compactMap { $0 as? [[String: Any]] }.max { $0.count < $1.count } ?? []
+            }
+            guard !entries.isEmpty else {
                 result.unreadable.append(url.lastPathComponent)
                 continue
             }
             result.files += 1
+            if result.sampleKeys.isEmpty, let first = entries.first {
+                result.sampleKeys = first.keys.sorted()
+            }
 
             for entry in entries {
-                let title: String?
-                let artist: String?
-                let album: String?
-                let ended: Date?
-                let milliseconds: Double
-                var uri: String?
+                let title = string(entry, ["master_metadata_track_name", "trackName", "track_name", "track", "name", "title"])
+                let artist = string(entry, ["master_metadata_album_artist_name", "artistName", "artist_name", "artist"])
+                let album = string(entry, ["master_metadata_album_album_name", "albumName", "album_name", "album"])
+                let uri = string(entry, ["spotify_track_uri", "trackUri", "track_uri", "uri"])
+                let when = string(entry, ["ts", "endTime", "end_time", "timestamp", "played_at", "date"])
+                    ?? number(entry, ["ts", "timestamp", "endTime"]).map { String($0) }
+                let milliseconds = number(entry, ["ms_played", "msPlayed", "ms_played_total", "duration_ms", "msPlayedTotal"]) ?? 0
 
-                if let ts = entry["ts"] as? String {
-                    // Extended streaming history (podcasts have no track name and are skipped)
-                    title = entry["master_metadata_track_name"] as? String
-                    artist = entry["master_metadata_album_artist_name"] as? String
-                    album = entry["master_metadata_album_album_name"] as? String
-                    ended = iso.date(from: ts)
-                    milliseconds = (entry["ms_played"] as? NSNumber)?.doubleValue ?? 0
-                    uri = entry["spotify_track_uri"] as? String
-                } else if let endTime = entry["endTime"] as? String {
-                    // Account data (last year)
-                    title = entry["trackName"] as? String
-                    artist = entry["artistName"] as? String
-                    album = nil
-                    ended = legacy.date(from: endTime)
-                    milliseconds = (entry["msPlayed"] as? NSNumber)?.doubleValue ?? 0
-                } else {
+                guard let title, let artist else {
+                    result.noTrack += 1
                     result.skipped += 1
                     continue
                 }
-
+                guard let when, let ended = date(when) else {
+                    result.noDate += 1
+                    result.skipped += 1
+                    continue
+                }
                 // Spotify itself counts a stream after 30 seconds.
-                guard let title, let artist, let ended, !title.isEmpty, milliseconds >= 30_000 else {
+                guard milliseconds >= 30_000 else {
+                    result.tooShort += 1
                     result.skipped += 1
                     continue
                 }
@@ -401,11 +445,22 @@ enum StatsPeriod: String, CaseIterable, Identifiable {
     case today = "Сегодня"
     case week = "Неделя"
     case month = "Месяц"
+    case halfYear = "Полгода"
     case year = "Год"
     case all = "Всё время"
     case custom = "Свой"
 
     var id: String { rawValue }
+
+    /// The closest ranking Spotify itself keeps for this period.
+    var spotifyRange: SpotifyAPI.TimeRange? {
+        switch self {
+        case .week, .month: return .short
+        case .halfYear: return .medium
+        case .year, .all: return .long
+        case .today, .custom: return nil
+        }
+    }
 
     func interval(customStart: Date, customEnd: Date, now: Date = Date()) -> DateInterval {
         let calendar = Calendar.current
@@ -415,6 +470,7 @@ enum StatsPeriod: String, CaseIterable, Identifiable {
         case .today: start = today
         case .week: start = calendar.date(byAdding: .day, value: -6, to: today)!
         case .month: start = calendar.date(byAdding: .day, value: -29, to: today)!
+        case .halfYear: start = calendar.date(byAdding: .day, value: -181, to: today)!
         case .year: start = calendar.date(byAdding: .day, value: -364, to: today)!
         case .all: start = .distantPast
         case .custom:
