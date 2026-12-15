@@ -40,7 +40,7 @@ jobs:
           shot() {
             name=$1; shift
             xcrun simctl launch --terminate-running-process "$DEVICE" com.skychikk.skytify -SKYTIFY_DEMO 1 "$@" > /dev/null
-            sleep 6
+            sleep 12
             xcrun simctl io "$DEVICE" screenshot "shots/$name.png" > /dev/null
             echo "saved $name"
           }
