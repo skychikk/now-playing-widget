@@ -2,7 +2,7 @@ import Foundation
 import SwiftUI
 
 /// One listened track.
-struct Play: Codable, Identifiable, Hashable {
+struct Play: Codable, Identifiable, Hashable, Sendable {
     var id = UUID()
     let source: String // TrackSource.rawValue
     let title: String
@@ -14,11 +14,44 @@ struct Play: Codable, Identifiable, Hashable {
     var listened: Double
     var artworkURL: String?
     var uri: String?
+    /// Worked out once: stats read these tens of thousands of times.
+    let key: String
+    let mainArtist: String
 
-    var key: String { PlayKey.make(source: source, title: title, artist: artist) }
-    var mainArtist: String {
-        artist.components(separatedBy: ", ").first ?? artist
+    init(id: UUID = UUID(), source: String, title: String, artist: String, album: String, duration: Double,
+         startedAt: Date, listened: Double, artworkURL: String? = nil, uri: String? = nil) {
+        self.id = id
+        self.source = source
+        self.title = title
+        self.artist = artist
+        self.album = album
+        self.duration = duration
+        self.startedAt = startedAt
+        self.listened = listened
+        self.artworkURL = artworkURL
+        self.uri = uri
+        key = PlayKey.make(source: source, title: title, artist: artist)
+        mainArtist = artist.components(separatedBy: ", ").first ?? artist
     }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, source, title, artist, album, duration, startedAt, listened, artworkURL, uri
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(id: try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID(),
+                  source: try c.decode(String.self, forKey: .source),
+                  title: try c.decode(String.self, forKey: .title),
+                  artist: try c.decode(String.self, forKey: .artist),
+                  album: try c.decodeIfPresent(String.self, forKey: .album) ?? "",
+                  duration: try c.decode(Double.self, forKey: .duration),
+                  startedAt: try c.decode(Date.self, forKey: .startedAt),
+                  listened: try c.decode(Double.self, forKey: .listened),
+                  artworkURL: try c.decodeIfPresent(String.self, forKey: .artworkURL),
+                  uri: try c.decodeIfPresent(String.self, forKey: .uri))
+    }
+
     var isSpotify: Bool { source == TrackSource.spotify.rawValue }
 }
 
@@ -78,7 +111,8 @@ final class ListeningLog: ObservableObject {
 
     /// Saved plays plus the one in progress: what every tab shows.
     var allPlays: [Play] {
-        guard let livePlay, !plays.contains(where: { isSamePlay($0, livePlay) }) else { return plays }
+        // Plays are newest first, so a match can only be near the top
+        guard let livePlay, !plays.prefix(30).contains(where: { isSamePlay($0, livePlay) }) else { return plays }
         return [livePlay] + plays
     }
 
@@ -107,11 +141,22 @@ final class ListeningLog: ObservableObject {
             plays = ScreenshotMode.demoPlays()
             return
         }
-        if let data = try? Data(contentsOf: fileURL),
-           let saved = try? JSONDecoder().decode([Play].self, from: data) {
-            plays = saved
+        // Years of history take a moment to read: do it off the main thread
+        let url = fileURL
+        Task {
+            let saved = await Task.detached(priority: .userInitiated) { () -> [Play] in
+                guard let data = try? Data(contentsOf: url) else { return [] }
+                return (try? JSONDecoder().decode([Play].self, from: data)) ?? []
+            }.value
+            let recordedMeanwhile = plays
+            plays = recordedMeanwhile.isEmpty ? saved : Self.merged(saved, with: recordedMeanwhile).plays
+            isLoaded = true
+            if !recordedMeanwhile.isEmpty { save() }
         }
     }
+
+    /// Nothing is written before the saved diary has been read, so it can't be overwritten.
+    private var isLoaded = false
 
     // MARK: Recording
 
@@ -237,7 +282,7 @@ final class ListeningLog: ObservableObject {
     private static let saveQueue = DispatchQueue(label: "skytify.listening-log.save", qos: .utility)
 
     private func save() {
-        guard !ScreenshotMode.isDemo else { return }
+        guard !ScreenshotMode.isDemo, isLoaded else { return }
         let snapshot = plays
         let url = fileURL
         Self.saveQueue.async {
@@ -297,24 +342,7 @@ final class ListeningLog: ObservableObject {
             }
         }
 
-        // Match by track + the minute it ended (±1), fast even for years of plays.
-        var seen = Set<String>()
-        for play in plays { seen.insert(Self.endKey(play, offset: 0)) }
-        var added = 0
-        var duplicates = 0
-        for play in parsed.plays {
-            if (-1...1).contains(where: { seen.contains(Self.endKey(play, offset: $0)) }) {
-                duplicates += 1
-                continue
-            }
-            seen.insert(Self.endKey(play, offset: 0))
-            plays.append(play)
-            added += 1
-        }
-        if added > 0 {
-            plays.sort { $0.startedAt > $1.startedAt }
-            save()
-        }
+        let (added, duplicates) = await mergeInBackground(parsed.plays)
         return ImportSummary(files: parsed.files, added: added, duplicates: duplicates, skipped: parsed.skipped,
                              unreadable: parsed.unreadable, earliest: parsed.plays.map(\.startedAt).min(),
                              noTrack: parsed.noTrack, noDate: parsed.noDate, tooShort: parsed.tooShort,
@@ -324,27 +352,51 @@ final class ListeningLog: ObservableObject {
 
     /// Adds plays from a backup, skipping the ones already here.
     func merge(_ incoming: [Play]) -> (added: Int, duplicates: Int) {
-        var seen = Set<String>()
-        for play in plays { seen.insert(Self.endKey(play, offset: 0)) }
+        let result = Self.merged(plays, with: incoming)
+        if result.added > 0 {
+            plays = result.plays
+            save()
+        }
+        return (result.added, result.duplicates)
+    }
+
+    /// Same as merge, but the heavy work runs off the main thread so the app never freezes.
+    func mergeInBackground(_ incoming: [Play]) async -> (added: Int, duplicates: Int) {
+        let current = plays
+        let result = await Task.detached(priority: .userInitiated) {
+            Self.merged(current, with: incoming)
+        }.value
+        if result.added > 0 {
+            // One change instead of one per play: SwiftUI redraws once
+            plays = result.plays
+            save()
+        }
+        return (result.added, result.duplicates)
+    }
+
+    /// Match by track + the minute it ended (±1), fast even for years of plays.
+    nonisolated private static func merged(_ existing: [Play], with incoming: [Play])
+        -> (plays: [Play], added: Int, duplicates: Int) {
+        var seen = Set<String>(minimumCapacity: existing.count + incoming.count)
+        for play in existing { seen.insert(endKey(play, offset: 0)) }
+        var result = existing
+        result.reserveCapacity(existing.count + incoming.count)
         var added = 0
         var duplicates = 0
         for play in incoming {
-            if (-1...1).contains(where: { seen.contains(Self.endKey(play, offset: $0)) }) {
+            if (-1...1).contains(where: { seen.contains(endKey(play, offset: $0)) }) {
                 duplicates += 1
                 continue
             }
-            seen.insert(Self.endKey(play, offset: 0))
-            plays.append(play)
+            seen.insert(endKey(play, offset: 0))
+            result.append(play)
             added += 1
         }
-        if added > 0 {
-            plays.sort { $0.startedAt > $1.startedAt }
-            save()
-        }
-        return (added, duplicates)
+        if added > 0 { result.sort { $0.startedAt > $1.startedAt } }
+        return (result, added, duplicates)
     }
 
-    private static func endKey(_ play: Play, offset: Int) -> String {
+    nonisolated private static func endKey(_ play: Play, offset: Int) -> String {
         let minute = Int((play.startedAt.timeIntervalSince1970 + play.listened) / 60) + offset
         return "\(play.key)|\(minute)"
     }

@@ -6,6 +6,8 @@ struct HistoryView: View {
     @ObservedObject private var notes = NotesStore.shared
     @State private var confirmClear = false
     @State private var search = ""
+    /// Years of history are tens of thousands of rows: show it a month at a time.
+    @State private var daysShown = 30
     @Environment(\.openURL) private var openURL
 
     private var filtered: [Play] {
@@ -41,7 +43,8 @@ struct HistoryView: View {
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
                 }
-                ForEach(days, id: \.day) { group in
+                let allDays = days
+                ForEach(allDays.prefix(daysShown), id: \.day) { group in
                     Section {
                         ForEach(group.plays) { play in
                             HistoryRow(play: play, isLive: play.id == log.livePlay?.id)
@@ -66,6 +69,15 @@ struct HistoryView: View {
                         .foregroundStyle(.white.opacity(0.6))
                         .textCase(nil)
                     }
+                }
+                if allDays.count > daysShown {
+                    Button {
+                        daysShown += 60
+                    } label: {
+                        Label("Показать ещё (\(allDays.count - daysShown) дн.)", systemImage: "chevron.down")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .listRowBackground(Color.white.opacity(0.06))
                 }
             }
             .listStyle(.insetGrouped)
